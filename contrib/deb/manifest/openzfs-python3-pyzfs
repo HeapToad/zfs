@@ -1,0 +1,17 @@
+#
+# openzfs-python3-pyzfs -- the libzfs_core Python bindings.
+# See contrib/deb/README.md for the manifest format.
+#
+# `make install` runs setup.py, which drops libzfs_core/ and the egg-info
+# under PYTHON_SITE_PKG, the Debian system location (dist-packages; site-packages
+# is not on the system python's sys.path).  Two artefacts of that install ship
+# nowhere, exactly as dh_python3 left them out of the baseline: the
+# byte-compiled cache (py3compile builds it at install time, see
+# scripts/openzfs-python3-pyzfs/postinst) and the sdist file list.
+
+pkgname   openzfs-python3-pyzfs
+arch      linux-any
+
+files     usr/lib/python3/dist-packages/**
+drop      usr/lib/python3/dist-packages/**/__pycache__/*
+drop      usr/lib/python3/dist-packages/*.egg-info/SOURCES.txt

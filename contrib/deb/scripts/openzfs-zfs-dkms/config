@@ -1,0 +1,37 @@
+#!/bin/sh
+#
+# openzfs-zfs-dkms config.
+#
+# The questions are the ones the Debian fork asked (D10, D13): a licence note
+# that has to be acknowledged before the module is built, and the 32-bit and
+# unidentified-kernel warnings.  The postinst reads the answers back; the
+# kernel width is decided here so that a non-interactive install still gets
+# the note.
+
+set -e
+
+# shellcheck disable=SC1091
+. /usr/share/debconf/confmodule
+
+db_input critical zfs-dkms/note-incompatible-licenses || true
+db_go || true
+
+kernelbits=unknown
+if [ -r /proc/kallsyms ]; then
+	addrlen=$(head -n 1 /proc/kallsyms | awk '{ print length($1) + 1 }')
+	case $addrlen in
+	17) kernelbits=64 ;;
+	9) kernelbits=32 ;;
+	*) ;;
+	esac
+fi
+
+if [ "$kernelbits" != 64 ]; then
+	case $kernelbits in
+	32) db_input critical zfs-dkms/stop-build-for-32bit-kernel || true ;;
+	*) db_input critical zfs-dkms/stop-build-for-unknown-kernel || true ;;
+	esac
+	db_go || true
+fi
+
+exit 0

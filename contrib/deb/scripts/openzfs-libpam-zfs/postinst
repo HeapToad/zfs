@@ -1,0 +1,17 @@
+#!/bin/sh
+#
+# openzfs-libpam-zfs postinst.
+#
+# Register the module with pam-auth-update.  The profile itself is shipped as
+# usr/share/pam-configs/zfs_key; `--package` keeps the changes inside the
+# package's own profile instead of editing /etc/pam.d by hand.  Without
+# pam-auth-update (or on a system without PAM) there is nothing to do, and a
+# non-interactive container install must not fail.
+
+set -e
+
+if [ "$1" = configure ] && command -v pam-auth-update >/dev/null 2>&1; then
+	pam-auth-update --package || true
+fi
+
+exit 0

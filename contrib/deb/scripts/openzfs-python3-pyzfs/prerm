@@ -1,0 +1,14 @@
+#!/bin/sh
+#
+# openzfs-python3-pyzfs prerm.
+#
+# Undo what the postinst compiled.  py3clean only removes files whose source
+# is gone, so it must run before dpkg deletes the .py files.
+
+set -e
+
+if [ "$1" = remove ] && [ -x /usr/bin/py3clean ]; then
+	/usr/bin/py3clean -p openzfs-python3-pyzfs || true
+fi
+
+exit 0

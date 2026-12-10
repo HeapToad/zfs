@@ -1,0 +1,48 @@
+#!/bin/sh
+#
+# openzfs-zfs-dkms preinst.
+#
+# Port of the RPM %pre scriptlet (rpm/generic/zfs-dkms.spec.in:79-120): before
+# the new source tree is unpacked, unregister every other zfs version DKMS
+# still knows about, and this version too, so that the postinst registers and
+# builds exactly one tree.  Without this, an upgrade leaves the previous
+# version's built modules in /lib/modules until DKMS trips over the duplicate.
+#
+# Everything is best effort: a broken DKMS state must not block the install.
+
+set -e
+
+module=zfs
+version=@UPSTREAM@
+dkms_root=/var/lib/dkms
+
+# dpkg runs the old preinst with abort-upgrade on a rollback; keep its modules.
+
+case $1 in
+install | upgrade) ;;
+*) exit 0 ;;
+esac
+
+command -v dkms >/dev/null 2>&1 || exit 0
+
+if [ -d "$dkms_root/$module" ]; then
+	for tree in "$dkms_root/$module"/*; do
+		[ -d "$tree" ] || continue
+		other=${tree##*/}
+		[ "$other" = "$version" ] && continue
+		if dkms status -m "$module" -v "$other" 2>/dev/null |
+		    grep -q "$module"; then
+			echo "Removing $module dkms modules version $other" \
+			    "from all kernels."
+			dkms remove -m "$module" -v "$other" --all || true
+		fi
+	done
+fi
+
+if dkms status -m "$module" -v "$version" 2>/dev/null | grep -q "$module"
+then
+	echo "Removing $module dkms modules version $version from all kernels."
+	dkms remove -m "$module" -v "$version" --all || true
+fi
+
+exit 0

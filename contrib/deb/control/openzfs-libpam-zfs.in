@@ -1,0 +1,23 @@
+#
+# Control stanza for openzfs-libpam-zfs.  See openzfs-libnvpair3.in for the
+# conventions.  pam-auth-update is not a dependency here (the module is
+# registered by the maintainer script, which no-ops without it) but
+# libpam-runtime is, because that is what ships pam-auth-update.
+
+Package: openzfs-libpam-zfs
+Section: contrib/admin
+Priority: optional
+Maintainer: ZFS on Linux specific mailing list <zfs-discuss@list.zfsonlinux.org>
+Homepage: https://openzfs.org/
+
+Depends: libpam-runtime, libc6 (>= 2.14), libpam0g (>= 1.1.0), libssl3 (>= 3.0.0), openzfs-libnvpair3 (>= @UPSTREAM@), openzfs-libzfs7 (>= @UPSTREAM@)
+Conflicts: libpam-zfs
+Replaces: libpam-zfs
+
+Description: PAM module for managing encryption keys for ZFS
+ OpenZFS is a storage platform that encompasses the functionality of
+ traditional filesystems and volume managers. It supports data checksums,
+ compression, encryption, snapshots, and more.
+ .
+ This provides a Pluggable Authentication Module (PAM) that automatically
+ unlocks encrypted ZFS datasets upon login.

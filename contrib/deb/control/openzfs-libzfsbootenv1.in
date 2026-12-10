@@ -1,0 +1,21 @@
+#
+# Control stanza for openzfs-libzfsbootenv1.  See openzfs-libnvpair3.in for the
+# conventions.
+
+Package: openzfs-libzfsbootenv1
+Section: contrib/libs
+Priority: optional
+Maintainer: ZFS on Linux specific mailing list <zfs-discuss@list.zfsonlinux.org>
+Homepage: https://openzfs.org/
+
+Depends: libc6 (>= 2.8), openzfs-libnvpair3 (>= @UPSTREAM@), openzfs-libzfs7 (>= @UPSTREAM@)
+Conflicts: libzfsbootenv1linux
+Breaks: libzfs2, libzfs4
+Replaces: libzfs2, libzfs4, libzfsbootenv1linux
+
+Description: OpenZFS filesystem library for Linux - label info support
+ OpenZFS is a storage platform that encompasses the functionality of
+ traditional filesystems and volume managers. It supports data checksums,
+ compression, encryption, snapshots, and more.
+ .
+ The zfsbootenv library provides support for modifying ZFS label information.

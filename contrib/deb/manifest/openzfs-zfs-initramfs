@@ -1,0 +1,15 @@
+#
+# openzfs-zfs-initramfs -- the initramfs-tools hook and boot scripts.
+# See contrib/deb/README.md for the manifest format.
+#
+# Everything under usr/share/initramfs-tools comes from the userland build
+# except hooks/zdev, which contrib/debian/openzfs-zfs-initramfs.install took
+# from ../tree/zfs-initramfs; it now comes from
+# contrib/deb/tree/openzfs-zfs-initramfs/ as an overlay.  Shipping
+# usr/share/initramfs-tools also adds the `activate-await update-initramfs`
+# trigger.
+
+pkgname   openzfs-zfs-initramfs
+arch      all
+
+files     usr/share/initramfs-tools/**

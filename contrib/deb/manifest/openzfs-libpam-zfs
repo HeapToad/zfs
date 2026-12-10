@@ -1,0 +1,13 @@
+#
+# openzfs-libpam-zfs -- the pam_zfs_key PAM module.
+# See contrib/deb/README.md for the manifest format.
+#
+# usr/share/pam-configs/zfs_key is what pam-auth-update reads; the module is
+# registered and withdrawn by scripts/openzfs-libpam-zfs.
+
+pkgname   openzfs-libpam-zfs
+arch      linux-any
+
+files     usr/lib/@MULTIARCH@/security/pam_zfs_key.so
+files     usr/share/pam-configs/zfs_key
+files     usr/share/man/man8/pam_zfs_key.8

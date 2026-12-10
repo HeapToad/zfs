@@ -1,0 +1,21 @@
+#
+# Control stanza for openzfs-libzpool7.  See openzfs-libnvpair3.in for the
+# conventions.
+
+Package: openzfs-libzpool7
+Section: contrib/libs
+Priority: optional
+Maintainer: ZFS on Linux specific mailing list <zfs-discuss@list.zfsonlinux.org>
+Homepage: https://openzfs.org/
+
+Depends: libblkid1 (>= 2.16), libc6 (>= 2.34), libudev1 (>= 183), libunwind8, libuuid1 (>= 2.16), openzfs-libnvpair3 (>= @UPSTREAM@), zlib1g (>= 1:1.1.4)
+Conflicts: libzpool7linux
+Breaks: libzpool2, libzpool5, libzpool6linux, libzpool7linux
+Replaces: libzpool2, libzpool5, libzpool6linux, libzpool7linux
+
+Description: OpenZFS pool library for Linux
+ OpenZFS is a storage platform that encompasses the functionality of
+ traditional filesystems and volume managers. It supports data checksums,
+ compression, encryption, snapshots, and more.
+ .
+ This zpool library provides support for managing zpools.

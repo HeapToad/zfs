@@ -1,0 +1,14 @@
+#
+# openzfs-zfs-modules-@KVERS@ -- the compiled modules for one kernel release.
+# See contrib/deb/README.md for the manifest format.
+#
+# @KVERS@ is the running kernel's release with any leading epoch stripped; it
+# expands in this file's name and contents.  The payload comes from the kmod
+# stage, which `make deb-stage` fills with
+# `modules_install INSTALL_MOD_DIR=extra/zcommon`, so only the two modules are
+# here and the kernel's own modules.* metadata never is.
+
+pkgname   openzfs-zfs-modules-@KVERS@
+arch      linux-any
+
+files     kmod/lib/modules/@KVERS@/extra/zcommon/*.ko

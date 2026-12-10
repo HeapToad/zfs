@@ -1,0 +1,24 @@
+#
+# Control stanza for openzfs-libzfs7.  See openzfs-libnvpair3.in for the
+# conventions.  The libcurl4 Recommends is a dlopen() dependency
+# (https://bugs.debian.org/988521), not an ELF NEEDED entry, so it cannot be
+# derived from the binaries and stays explicit.
+
+Package: openzfs-libzfs7
+Section: contrib/libs
+Priority: optional
+Maintainer: ZFS on Linux specific mailing list <zfs-discuss@list.zfsonlinux.org>
+Homepage: https://openzfs.org/
+
+Depends: libblkid1 (>= 2.16), libc6 (>= 2.36), libssl3 (>= 3.0.0), libudev1 (>= 183), libunwind8, libuuid1 (>= 2.16), openzfs-libnvpair3 (>= @UPSTREAM@), zlib1g (>= 1:1.1.4)
+Recommends: libcurl4
+Conflicts: libzfs7linux
+Breaks: libzfs2, libzfs4, libzfs4linux, libzfs6linux, libzfs7linux, openzfs-libzfs4, openzfs-libzfs6
+Replaces: libzfs2, libzfs4, libzfs4linux, libzfs6linux, libzfs7linux, openzfs-libzfs4, openzfs-libzfs6
+
+Description: OpenZFS filesystem library for Linux - general support
+ OpenZFS is a storage platform that encompasses the functionality of
+ traditional filesystems and volume managers. It supports data checksums,
+ compression, encryption, snapshots, and more.
+ .
+ The OpenZFS library provides support for managing OpenZFS filesystems.

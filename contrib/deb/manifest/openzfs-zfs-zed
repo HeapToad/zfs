@@ -1,0 +1,22 @@
+#
+# openzfs-zfs-zed -- the ZFS Event Daemon, its zedlets and its unit.
+# See contrib/deb/README.md for the manifest format.
+#
+# etc/zfs/zed.d/ ships zed-functions.sh, zed.rc (both conffiles) and the
+# enabled-zedlet symlinks into usr/lib/zfs-linux/zed.d that `make install`
+# creates.  zfs-zed.service is excluded from the zfsutils manifest and
+# belongs here; zfsutils deliberately does not handle it (D9).
+
+pkgname   openzfs-zfs-zed
+arch      linux-any
+
+files     etc/init.d/zfs-zed
+files     etc/zfs/zed.d/**
+files     usr/lib/systemd/system/zfs-zed.service
+files     usr/lib/zfs-linux/zed.d/**
+files     usr/sbin/zed
+files     usr/share/man/man8/zed.8
+
+conffile  etc/init.d/zfs-zed
+conffile  etc/zfs/zed.d/zed-functions.sh
+conffile  etc/zfs/zed.d/zed.rc

@@ -1,0 +1,9 @@
+#
+# openzfs-zfs-dracut -- the dracut modules and their manual page.
+# See contrib/deb/README.md for the manifest format.
+
+pkgname   openzfs-zfs-dracut
+arch      all
+
+files     usr/lib/dracut/**
+files     usr/share/man/man7/dracut.zfs.7

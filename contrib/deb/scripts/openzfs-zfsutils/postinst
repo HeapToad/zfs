@@ -1,0 +1,112 @@
+#!/bin/sh
+#
+# openzfs-zfsutils postinst.
+#
+# The old debhelper packaging ran dh_installsystemd --no-stop-on-upgrade over
+# every unit in this package except zfs-zed.service, and dh_installinit over
+# the four SysV scripts.  This does the same by hand (D13): enable the units
+# with deb-systemd-helper, restart the services, register the init scripts, and
+# start them.  zfs-zed.service belongs to openzfs-zfs-zed and is never touched
+# here (D9).
+#
+# Restart semantics follow the fork exactly:
+#
+#   zfs-import, zfs-load-key, zfs-mount   --no-restart-after-upgrade, i.e.
+#                                         `start` on configure, which is a
+#                                         no-op while the script is running;
+#   zfs-share                             restarted on configure;
+#   every unit                            never stopped on upgrade
+#                                         (--no-stop-on-upgrade, see prerm).
+#
+# Enabling asks `was-enabled` first, so a unit the admin disabled stays
+# disabled across upgrades.  zfs-import.service ships as a symlink to /dev/null
+# and is therefore masked already; nothing here unmasks it.  Everything is
+# guarded: without systemd, without the deb-systemd helpers or without the init
+# scripts the package still installs.
+
+set -e
+
+units="zfs-import-cache.service zfs-import-scan.service zfs-load-key.service
+zfs-mount.service zfs-share.service zfs-volume-wait.service
+zfs-import.target zfs-volumes.target zfs.target"
+services="zfs-import-cache.service zfs-import-scan.service zfs-load-key.service
+zfs-mount.service zfs-share.service zfs-volume-wait.service"
+inits_start="zfs-import zfs-load-key zfs-mount"
+inits_restart="zfs-share"
+
+# zfs-import.service and zfs-load-key.service ship as symlinks to /dev/null:
+# they are masks, not units, and the SysV scripts do that work.  Enabling or
+# presetting a masked unit fails, so every unit loop skips them.  The masks stay
+# exactly as dpkg installed them -- nothing here unmasks them.  Prints "masked"
+# so that the call is not a status test.
+unit_mask()
+{
+	for unit_dir in /usr/lib/systemd/system /lib/systemd/system; do
+		if [ -L "$unit_dir/$1" ] &&
+		    [ "$(readlink -- "$unit_dir/$1" 2>/dev/null)" = /dev/null ]
+		then
+			printf 'masked\n'
+			return 0
+		fi
+	done
+	return 0
+}
+
+# Without the module the units cannot start.  Loading it is best effort: in a
+# container without the module the install must still finish, and the admin can
+# run `modprobe zfs; dpkg --configure -a` afterwards.
+modprobe -v zfs || true
+
+case $1 in
+configure | abort-upgrade | abort-remove | abort-deconfigure) ;;
+*) exit 0 ;;
+esac
+
+if [ -x /usr/bin/deb-systemd-helper ]; then
+	for unit in $units; do
+		masked=$(unit_mask "$unit")
+		if [ -n "$masked" ]; then
+			continue
+		fi
+		deb-systemd-helper unmask "$unit" >/dev/null || true
+		if deb-systemd-helper --quiet was-enabled "$unit"; then
+			deb-systemd-helper enable "$unit" >/dev/null || true
+		else
+			deb-systemd-helper update-state "$unit" >/dev/null || true
+		fi
+	done
+	if command -v systemctl >/dev/null 2>&1 &&
+	    [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+	fi
+fi
+
+if [ -x /usr/bin/deb-systemd-invoke ]; then
+	for unit in $services; do
+		masked=$(unit_mask "$unit")
+		if [ -n "$masked" ]; then
+			continue
+		fi
+		deb-systemd-invoke restart "$unit" >/dev/null || true
+	done
+fi
+
+if [ -x /usr/sbin/update-rc.d ]; then
+	for init in $inits_start $inits_restart; do
+		[ -x "/etc/init.d/$init" ] || continue
+		update-rc.d "$init" defaults >/dev/null || true
+	done
+fi
+
+if [ -x /usr/sbin/invoke-rc.d ]; then
+	for init in $inits_start; do
+		[ -x "/etc/init.d/$init" ] || continue
+		invoke-rc.d "$init" start || true
+	done
+	for init in $inits_restart; do
+		[ -x "/etc/init.d/$init" ] || continue
+		invoke-rc.d "$init" restart || true
+	done
+fi
+
+exit 0

@@ -1,0 +1,25 @@
+#!/bin/sh
+#
+# openzfs-zfs-modules-@KVERS@ postinst.
+#
+# Refresh the module dependency database for this kernel release after the two
+# modules land in /lib/modules/@KVERS@/extra/zcommon, and tell the admin a
+# reboot is needed.  Both are idempotent: depmod rewrites its files from the
+# tree, and the notification helper is a no-op when nothing is installed.
+#
+# `depmod -a @KVERS@` runs only when that kernel's module tree is still
+# present: installing the package for a kernel that is already gone (a
+# queued upgrade) must not fail.
+
+set -e
+
+if [ -d /lib/modules/@KVERS@ ] && command -v depmod >/dev/null 2>&1; then
+	depmod -a @KVERS@ || true
+fi
+
+if [ "$1" = configure ] &&
+    [ -x /usr/share/update-notifier/notify-reboot-required ]; then
+	/usr/share/update-notifier/notify-reboot-required || true
+fi
+
+exit 0

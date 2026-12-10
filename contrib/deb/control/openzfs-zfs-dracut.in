@@ -1,0 +1,21 @@
+#
+# Control stanza for openzfs-zfs-dracut.  See openzfs-libnvpair3.in for the
+# conventions.
+
+Package: openzfs-zfs-dracut
+Section: contrib/kernel
+Priority: optional
+Maintainer: ZFS on Linux specific mailing list <zfs-discuss@list.zfsonlinux.org>
+Homepage: https://openzfs.org/
+
+Depends: dracut, openzfs-zfs-modules | openzfs-zfs-dkms, openzfs-zfsutils (>= @VERSION@)
+Conflicts: zfs-dracut
+Replaces: zfs-dracut
+
+Description: OpenZFS root filesystem capabilities for Linux - dracut
+ OpenZFS is a storage platform that encompasses the functionality of
+ traditional filesystems and volume managers. It supports data checksums,
+ compression, encryption, snapshots, and more.
+ .
+ This package adds OpenZFS to the system initramfs with a hook
+ for the dracut infrastructure.
