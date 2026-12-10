@@ -146,14 +146,22 @@ DEB_STAGE_ROOT = $(abs_top_builddir)/deb/stage/root
 DEB_STAGE_KMOD = $(abs_top_builddir)/deb/stage/kmod
 DEB_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null \
 	|| gcc -print-multiarch 2>/dev/null)
+## Kernel release the modules package is built for; override to package for
+## another kernel.
+DEB_KVERS ?= $(shell uname -r 2>/dev/null | sed 's/^[0-9][0-9]*://')
 DEB_CONFIGURE_OPTS ?=
 ## Caller env flags override the hardening fallback on non-Debian hosts only.
 DEB_ENV_CFLAGS := $(shell printenv CFLAGS 2>/dev/null)
 DEB_ENV_CPPFLAGS := $(shell printenv CPPFLAGS 2>/dev/null)
 DEB_ENV_LDFLAGS := $(shell printenv LDFLAGS 2>/dev/null)
 
-## Build from a `make distdir` copy in deb/src so the developer's tree is
-## never touched.  The copy has no config.status and is recreated each run.
+## The packager builds from a `make distdir` copy in deb/src so the developer's
+## configured tree is never touched.  --with-python is the absolute
+## /usr/bin/python3, and PYTHON_SITE_PKG is set to the interpreter's deb_system
+## scheme because Debian's system python uses dist-packages, not site-packages.
+##
+## The copy's META Release is restored and .nogitrelease is set so the gitrev
+## appears once, in zfs version.
 PHONY += deb-configure
 deb-configure:
 	set -e; \
@@ -206,9 +214,17 @@ deb-configure:
 	mkdir -p "$(DEB_SRC_PARENT)"; \
 	cd "$(abs_top_builddir)"; \
 	$(MAKE) distdir distdir=deb/src/$(DEB_SRC_NAME); \
+	cp -p "$(abs_top_srcdir)/META" "$(DEB_BUILD_DIR)/META"; \
+	touch "$(DEB_BUILD_DIR)/.nogitrelease"; \
 	cd "$(DEB_BUILD_DIR)"; \
+	deb_pysitedir=`/usr/bin/python3 -c 'import sysconfig; print(\
+	    sysconfig.get_path("purelib", "deb_system"))' 2>/dev/null`; \
+	[ -n "$${deb_pysitedir}" ] || \
+	    deb_pysitedir=/usr/lib/python3/dist-packages; \
+	echo "deb-configure: PYTHON_SITE_PKG=$${deb_pysitedir}"; \
 	CFLAGS="$${deb_cflags}" CPPFLAGS="$${deb_cppflags}" \
 	LDFLAGS="$${deb_ldflags}" \
+	PYTHON_SITE_PKG="$${deb_pysitedir}" \
 	./configure \
 		--prefix=/usr \
 		--bindir=/usr/bin \
@@ -229,15 +245,18 @@ deb-configure:
 		--with-systemdgeneratordir=/usr/lib/systemd/system-generators \
 		--enable-systemd \
 		--enable-pyzfs \
-		--with-python=python3 \
+		--with-python=/usr/bin/python3 \
 		--with-config=all \
 		$(DEB_CONFIGURE_OPTS)
 
 ## Stage into deb/stage/ from the dist copy; modules are staged separately and
 ## dropped from the root stage.  DESTDIR is always passed so nothing touches
 ## the host.
+##
+## deb-stage depends on deb-build because modules_install/data_install need
+## the built modules.
 PHONY += deb-stage
-deb-stage:
+deb-stage: deb-build
 	test -d "$(DEB_BUILD_DIR)" || { \
 		echo "deb-stage: run 'make deb-configure' first" >&2; \
 		exit 1; \
@@ -253,3 +272,152 @@ deb-stage:
 	find "$(DEB_STAGE_KMOD)" -name '*.ko.xz' -exec unxz -f {} +
 	find "$(DEB_STAGE_KMOD)" -name '*.ko.zst' -exec zstd -q -d --rm {} +
 	find "$(DEB_STAGE_KMOD)" -name '*.ko.gz' -exec gzip -d {} +
+	## Build and register the DKMS source tree as usr/src/zfs-$(VERSION).
+	$(MAKE) -C "$(DEB_BUILD_DIR)" dist-kernel
+	mkdir -p "$(DEB_STAGE_ROOT)/usr/src"
+	cp -a "$(DEB_BUILD_DIR)/zfs-kernel-$(VERSION)" \
+		"$(DEB_STAGE_ROOT)/usr/src/zfs-$(VERSION)"
+	"$(DEB_BUILD_DIR)/scripts/dkms.mkconf" -n zfs -v "$(VERSION)" \
+		-f "$(DEB_STAGE_ROOT)/usr/src/zfs-$(VERSION)/dkms.conf"
+
+## Classify the staged tree with the manifests, build each package root and
+## call dpkg-deb.  Output lands in deb/out/.
+
+DEB_MKDEB = $(abs_top_srcdir)/contrib/deb/mkdeb.sh
+
+## The five libraries and the ten packages on top of them.
+DEB_PKG_LIBS = \
+	openzfs-libnvpair3 \
+	openzfs-libzfs7 \
+	openzfs-libzpool7 \
+	openzfs-libzfsbootenv1 \
+	openzfs-libzfs-dev
+
+DEB_PKG_ALL = \
+	$(DEB_PKG_LIBS) \
+	openzfs-zfsutils \
+	openzfs-python3-pyzfs \
+	openzfs-pyzfs-doc \
+	openzfs-libpam-zfs \
+	openzfs-zfs-zed \
+	openzfs-zfs-test \
+	openzfs-zfs-initramfs \
+	openzfs-zfs-dracut \
+	openzfs-zfs-dkms \
+	openzfs-zfs-modules-$(DEB_KVERS)
+
+DEB_MKDEB_ENV = \
+	DEB_TOP_SRCDIR="$(abs_top_srcdir)" \
+	DEB_TOP_BUILDDIR="$(abs_top_builddir)" \
+	DEB_STAGE="$(abs_top_builddir)/deb/stage" \
+	DEB_DIST_SRC="$(DEB_BUILD_DIR)" \
+	DEB_MULTIARCH="$(DEB_MULTIARCH)" \
+	DEB_KVERS="$(DEB_KVERS)"
+
+## Classify is strict: an unassigned staged file is a build error.
+## Set DEB_CLASSIFY_OPTS=--allow-unassigned to inspect a half-finished stage.
+DEB_CLASSIFY_OPTS ?=
+
+## Tool and build-dependency preflight.
+PHONY += deb-tools-check
+deb-tools-check:
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) check
+
+## One build inside the dist copy.  Depends on deb-configure, which recreates
+## the copy from the current sources.
+PHONY += deb-build
+deb-build: deb-configure
+	test -d "$(DEB_BUILD_DIR)" || { \
+		echo "deb-build: run 'make deb-configure' first" >&2; \
+		exit 1; \
+	}
+	$(MAKE) -C "$(DEB_BUILD_DIR)"
+
+## One package: classify, build its tree, split debug symbols, package.
+PHONY += $(addprefix deb-pkg-,$(DEB_PKG_ALL))
+$(addprefix deb-pkg-,$(DEB_PKG_ALL)): deb-pkg-%: deb-stage deb-tools-check
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) classify $(DEB_CLASSIFY_OPTS)
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) meta $*
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) dbgsym $*
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) build $*
+
+PHONY += deb-libs
+deb-libs: $(addprefix deb-pkg-,$(DEB_PKG_LIBS))
+
+PHONY += deb-all
+deb-all: $(addprefix deb-pkg-,$(DEB_PKG_ALL))
+
+## The packager travels in the distribution tarball so `make deb-all` works
+## from a tarball.  EXTRA_DIST is initialised here (no other file defines it).
+EXTRA_DIST = \
+	contrib/deb/mkdeb.sh \
+	contrib/deb/manifest/openzfs-libnvpair3 \
+	contrib/deb/manifest/openzfs-libzfs7 \
+	contrib/deb/manifest/openzfs-libzpool7 \
+	contrib/deb/manifest/openzfs-libzfsbootenv1 \
+	contrib/deb/manifest/openzfs-libzfs-dev \
+	contrib/deb/manifest/openzfs-zfsutils \
+	contrib/deb/manifest/openzfs-python3-pyzfs \
+	contrib/deb/manifest/openzfs-pyzfs-doc \
+	contrib/deb/manifest/openzfs-libpam-zfs \
+	contrib/deb/manifest/openzfs-zfs-zed \
+	contrib/deb/manifest/openzfs-zfs-test \
+	contrib/deb/manifest/openzfs-zfs-initramfs \
+	contrib/deb/manifest/openzfs-zfs-dracut \
+	contrib/deb/manifest/openzfs-zfs-dkms \
+	contrib/deb/manifest/openzfs-zfs-modules-@KVERS@ \
+	contrib/deb/control/openzfs-libnvpair3.in \
+	contrib/deb/control/openzfs-libzfs7.in \
+	contrib/deb/control/openzfs-libzpool7.in \
+	contrib/deb/control/openzfs-libzfsbootenv1.in \
+	contrib/deb/control/openzfs-libzfs-dev.in \
+	contrib/deb/control/openzfs-zfsutils.in \
+	contrib/deb/control/openzfs-python3-pyzfs.in \
+	contrib/deb/control/openzfs-pyzfs-doc.in \
+	contrib/deb/control/openzfs-libpam-zfs.in \
+	contrib/deb/control/openzfs-zfs-zed.in \
+	contrib/deb/control/openzfs-zfs-test.in \
+	contrib/deb/control/openzfs-zfs-initramfs.in \
+	contrib/deb/control/openzfs-zfs-dracut.in \
+	contrib/deb/control/openzfs-zfs-dkms.in \
+	contrib/deb/control/openzfs-zfs-modules-@KVERS@.in \
+	contrib/deb/scripts/openzfs-zfsutils/postinst \
+	contrib/deb/scripts/openzfs-zfsutils/prerm \
+	contrib/deb/scripts/openzfs-zfsutils/postrm \
+	contrib/deb/scripts/openzfs-python3-pyzfs/postinst \
+	contrib/deb/scripts/openzfs-python3-pyzfs/prerm \
+	contrib/deb/scripts/openzfs-pyzfs-doc/gen \
+	contrib/deb/scripts/openzfs-libpam-zfs/postinst \
+	contrib/deb/scripts/openzfs-libpam-zfs/prerm \
+	contrib/deb/scripts/openzfs-zfs-zed/postinst \
+	contrib/deb/scripts/openzfs-zfs-zed/prerm \
+	contrib/deb/scripts/openzfs-zfs-zed/postrm \
+	contrib/deb/scripts/openzfs-zfs-dkms/preinst \
+	contrib/deb/scripts/openzfs-zfs-dkms/postinst \
+	contrib/deb/scripts/openzfs-zfs-dkms/prerm \
+	contrib/deb/scripts/openzfs-zfs-dkms/config \
+	contrib/deb/scripts/openzfs-zfs-dkms/templates \
+	contrib/deb/scripts/openzfs-zfs-dkms/triggers \
+	contrib/deb/scripts/openzfs-zfs-modules-@KVERS@/postinst \
+	contrib/deb/scripts/openzfs-zfs-modules-@KVERS@/postrm \
+	contrib/deb/tree/openzfs-zfs-initramfs/usr/share/initramfs-tools/hooks/zdev
+
+SHELLCHECKSCRIPTS += contrib/deb/mkdeb.sh \
+	contrib/deb/scripts/openzfs-zfsutils/postinst \
+	contrib/deb/scripts/openzfs-zfsutils/prerm \
+	contrib/deb/scripts/openzfs-zfsutils/postrm \
+	contrib/deb/scripts/openzfs-python3-pyzfs/postinst \
+	contrib/deb/scripts/openzfs-python3-pyzfs/prerm \
+	contrib/deb/scripts/openzfs-pyzfs-doc/gen \
+	contrib/deb/scripts/openzfs-libpam-zfs/postinst \
+	contrib/deb/scripts/openzfs-libpam-zfs/prerm \
+	contrib/deb/scripts/openzfs-zfs-zed/postinst \
+	contrib/deb/scripts/openzfs-zfs-zed/prerm \
+	contrib/deb/scripts/openzfs-zfs-zed/postrm \
+	contrib/deb/scripts/openzfs-zfs-dkms/preinst \
+	contrib/deb/scripts/openzfs-zfs-dkms/postinst \
+	contrib/deb/scripts/openzfs-zfs-dkms/prerm \
+	contrib/deb/scripts/openzfs-zfs-dkms/config \
+	contrib/deb/scripts/openzfs-zfs-modules-@KVERS@/postinst \
+	contrib/deb/scripts/openzfs-zfs-modules-@KVERS@/postrm \
+	contrib/deb/tree/openzfs-zfs-initramfs/usr/share/initramfs-tools/hooks/zdev
