@@ -136,3 +136,99 @@ native-deb-kmod: native-deb-local debian
 	fakeroot debian/rules override_dh_binary-modules
 
 native-deb: native-deb-utils native-deb-kmod
+
+## Phase 1 foundations for the new packager (D17).  The alien deb/deb-utils/
+## deb-kmod/deb-dkms targets above stay untouched until cutover (Phase 3 T2).
+
+DEB_SRC_PARENT = $(abs_top_builddir)/deb/src
+DEB_SRC_NAME = $(PACKAGE)-$(VERSION)
+DEB_BUILD_DIR = $(DEB_SRC_PARENT)/$(DEB_SRC_NAME)
+DEB_STAGE_ROOT = $(abs_top_builddir)/deb/stage/root
+DEB_STAGE_KMOD = $(abs_top_builddir)/deb/stage/kmod
+DEB_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null \
+	|| gcc -print-multiarch 2>/dev/null)
+DEB_CONFIGURE_OPTS ?=
+
+## The packager owns its configure: it builds from a `make distdir` copy in
+## deb/src, so the developer's configured tree is never touched (D17/D27).
+## The copy is a release-equivalent source tree (the same file set `make dist`
+## ships), has no config.status, and is recreated on every run so it cannot go
+## stale.
+PHONY += deb-configure
+deb-configure:
+	set -e; \
+	if type dpkg-buildflags >/dev/null 2>&1; then \
+		deb_cflags=`DEB_BUILD_MAINT_OPTIONS=hardening=+all \
+		    dpkg-buildflags --get CFLAGS`; \
+		deb_cppflags=`DEB_BUILD_MAINT_OPTIONS=hardening=+all \
+		    dpkg-buildflags --get CPPFLAGS`; \
+		deb_ldflags=`DEB_BUILD_MAINT_OPTIONS=hardening=+all \
+		    dpkg-buildflags --get LDFLAGS`; \
+		echo "deb-configure: CFLAGS/CPPFLAGS/LDFLAGS from" \
+		    "dpkg-buildflags (hardening=+all)"; \
+	else \
+		deb_cflags="-g -O2"; \
+		deb_cppflags=""; \
+		deb_ldflags=""; \
+		echo "deb-configure: no dpkg-buildflags, using -g -O2"; \
+	fi; \
+	echo "deb-configure: CFLAGS=$${deb_cflags}"; \
+	echo "deb-configure: CPPFLAGS=$${deb_cppflags}"; \
+	echo "deb-configure: LDFLAGS=$${deb_ldflags}"; \
+	echo "deb-configure: multiarch=$(DEB_MULTIARCH)"; \
+	$(RM) -R "$(DEB_SRC_PARENT)"; \
+	mkdir -p "$(DEB_SRC_PARENT)"; \
+	cd "$(abs_top_builddir)"; \
+	$(MAKE) distdir distdir=deb/src/$(DEB_SRC_NAME); \
+	cd "$(DEB_BUILD_DIR)"; \
+	CFLAGS="$${deb_cflags}" CPPFLAGS="$${deb_cppflags}" \
+	LDFLAGS="$${deb_ldflags}" \
+	./configure \
+		--prefix=/usr \
+		--bindir=/usr/bin \
+		--sbindir=/usr/sbin \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--runstatedir=/run \
+		--mandir=/usr/share/man \
+		--includedir=/usr/include \
+		--libdir=/usr/lib/$(DEB_MULTIARCH) \
+		--with-mounthelperdir=/usr/sbin \
+		--with-udevdir=/usr/lib/udev \
+		--with-zfsexecdir=/usr/lib/zfs-linux \
+		--with-pammoduledir=/usr/lib/$(DEB_MULTIARCH)/security \
+		--with-pkgconfigdir=/usr/lib/$(DEB_MULTIARCH)/pkgconfig \
+		--with-systemdunitdir=/usr/lib/systemd/system \
+		--with-systemdpresetdir=/usr/lib/systemd/system-preset \
+		--with-systemdgeneratordir=/usr/lib/systemd/system-generators \
+		--enable-systemd \
+		--enable-pyzfs \
+		--with-python=python3 \
+		--with-config=all \
+		$(DEB_CONFIGURE_OPTS)
+
+## Stage from inside the dist copy.  Both DESTDIRs point at the top-level
+## deb/stage/, so nothing lands below deb/src.  `make install` also installs
+## the kernel side of a --with-config=all tree (modules_install plus the
+## usr/src/zfs-<ver> data_install files); modules are staged separately, so
+## drop them from the root stage.  DESTDIR is always passed: the module
+## uninstall helper deletes from $(KMODDIR) and would hit the host otherwise.
+PHONY += deb-stage
+deb-stage:
+	test -d "$(DEB_BUILD_DIR)" || { \
+		echo "deb-stage: run 'make deb-configure' first" >&2; \
+		exit 1; \
+	}
+	$(RM) -R "$(DEB_STAGE_ROOT)" "$(DEB_STAGE_KMOD)"
+	$(MAKE) -C "$(DEB_BUILD_DIR)" install DESTDIR="$(DEB_STAGE_ROOT)"
+	$(RM) -R "$(DEB_STAGE_ROOT)/lib/modules" \
+		"$(DEB_STAGE_ROOT)/usr/src/"zfs-*
+	$(MAKE) -C "$(DEB_BUILD_DIR)/module" modules_install \
+		DESTDIR="$(DEB_STAGE_KMOD)" INSTALL_MOD_DIR=extra/zcommon
+	## A kernel whose config enables module compression (Debian 13 does)
+	## has `modules_install` write .ko.xz, .ko.zst or .ko.gz.  The manifest
+	## and the dbgsym pass expect plain .ko, so normalise the kmod stage
+	## here; the DKMS tree ships sources and is unaffected.
+	find "$(DEB_STAGE_KMOD)" -name '*.ko.xz' -exec unxz -f {} +
+	find "$(DEB_STAGE_KMOD)" -name '*.ko.zst' -exec zstd -q -d --rm {} +
+	find "$(DEB_STAGE_KMOD)" -name '*.ko.gz' -exec gzip -d {} +
