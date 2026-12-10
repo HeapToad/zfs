@@ -1,0 +1,27 @@
+#!/bin/sh
+#
+# gen hook for openzfs-pyzfs-doc: render the sphinx docs into
+# usr/share/doc/openzfs-pyzfs-doc/html; `nodoc` in DEB_BUILD_OPTIONS skips it.
+
+set -e
+
+# shellcheck disable=SC2154
+dest=$DEB_PKG_ROOT/usr/share/doc/$DEB_PKG/html
+
+case " ${DEB_BUILD_OPTIONS:-} " in
+*nodoc*)
+	echo "$DEB_PKG: nodoc in DEB_BUILD_OPTIONS; not rendering the HTML" >&2
+	exit 0
+	;;
+*) ;;
+esac
+
+mkdir -p "$dest"
+# shellcheck disable=SC2154
+http_proxy=127.0.0.1:9 sphinx-build -N -bhtml \
+    "$DEB_DIST_SRC/contrib/pyzfs/docs/source" "$dest"
+
+# Drop sphinx build artefacts.
+rm -rf "$dest/.doctrees" "$dest/.buildinfo"
+
+exit 0

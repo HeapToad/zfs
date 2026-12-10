@@ -1,0 +1,9 @@
+# openzfs-libnvpair3 -- the Solaris name-value pair library.
+
+pkgname   openzfs-libnvpair3
+arch      linux-any
+
+files     usr/lib/@MULTIARCH@/libnvpair.so.*
+
+docs      COPYRIGHT
+docs      LICENSE

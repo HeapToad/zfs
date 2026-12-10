@@ -1,0 +1,36 @@
+#!/bin/sh
+#
+# openzfs-zfs-zed postrm: on purge remove unit state, zedlet overrides and the
+# now-empty directories; on plain removal leave conffiles and admin files.
+
+set -e
+
+zedd=/usr/lib/zfs-linux/zed.d
+etcd=/etc/zfs/zed.d
+
+case $1 in
+remove)
+	if command -v systemctl >/dev/null 2>&1 &&
+	    [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+	fi
+	exit 0
+	;;
+purge) ;;
+*) exit 0 ;;
+esac
+
+if [ -x /usr/bin/deb-systemd-helper ]; then
+	deb-systemd-helper purge zfs-zed.service >/dev/null || true
+	deb-systemd-helper unmask zfs-zed.service >/dev/null || true
+fi
+if [ -x /usr/sbin/update-rc.d ]; then
+	update-rc.d -f zfs-zed remove >/dev/null || true
+fi
+if [ -d "$etcd" ]; then
+	find "$etcd" -maxdepth 1 -type l -lname '/dev/null' -delete
+	find "$etcd" -maxdepth 1 -type l -lname "$zedd/*" -xtype l -delete
+	(rmdir "$etcd" && rmdir /etc/zfs) 2>/dev/null || true
+fi
+
+exit 0

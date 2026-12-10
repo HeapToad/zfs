@@ -1,0 +1,8 @@
+# openzfs-libpam-zfs -- the pam_zfs_key PAM module.
+
+pkgname   openzfs-libpam-zfs
+arch      linux-any
+
+files     usr/lib/@MULTIARCH@/security/pam_zfs_key.so
+files     usr/share/pam-configs/zfs_key
+files     usr/share/man/man8/pam_zfs_key.8

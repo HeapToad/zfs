@@ -1,0 +1,6 @@
+# openzfs-zfs-modules-@KVERS@ -- the compiled modules for one kernel release.
+
+pkgname   openzfs-zfs-modules-@KVERS@
+arch      linux-any
+
+files     kmod/lib/modules/@KVERS@/extra/zcommon/*.ko

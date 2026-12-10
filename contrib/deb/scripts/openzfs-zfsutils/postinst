@@ -1,0 +1,86 @@
+#!/bin/sh
+#
+# openzfs-zfsutils postinst: enable and start the systemd units and SysV
+# init scripts.  Never stops units on upgrade; units disabled by the admin
+# stay disabled; zfs-zed.service belongs to openzfs-zfs-zed.
+
+set -e
+
+units="zfs-import-cache.service zfs-import-scan.service zfs-load-key.service
+zfs-mount.service zfs-share.service zfs-volume-wait.service
+zfs-import.target zfs-volumes.target zfs.target"
+services="zfs-import-cache.service zfs-import-scan.service zfs-load-key.service
+zfs-mount.service zfs-share.service zfs-volume-wait.service"
+inits_start="zfs-import zfs-load-key zfs-mount"
+inits_restart="zfs-share"
+
+# zfs-import.service and zfs-load-key.service are /dev/null masks; skip them.
+unit_mask()
+{
+	for unit_dir in /usr/lib/systemd/system /lib/systemd/system; do
+		if [ -L "$unit_dir/$1" ] &&
+		    [ "$(readlink -- "$unit_dir/$1" 2>/dev/null)" = /dev/null ]
+		then
+			printf 'masked\n'
+			return 0
+		fi
+	done
+	return 0
+}
+
+# Load the module if present; install must still succeed without it.
+modprobe -v zfs || true
+
+case $1 in
+configure | abort-upgrade | abort-remove | abort-deconfigure) ;;
+*) exit 0 ;;
+esac
+
+if [ -x /usr/bin/deb-systemd-helper ]; then
+	for unit in $units; do
+		masked=$(unit_mask "$unit")
+		if [ -n "$masked" ]; then
+			continue
+		fi
+		deb-systemd-helper unmask "$unit" >/dev/null || true
+		if deb-systemd-helper --quiet was-enabled "$unit"; then
+			deb-systemd-helper enable "$unit" >/dev/null || true
+		else
+			deb-systemd-helper update-state "$unit" >/dev/null || true
+		fi
+	done
+	if command -v systemctl >/dev/null 2>&1 &&
+	    [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+	fi
+fi
+
+if [ -x /usr/bin/deb-systemd-invoke ]; then
+	for unit in $services; do
+		masked=$(unit_mask "$unit")
+		if [ -n "$masked" ]; then
+			continue
+		fi
+		deb-systemd-invoke restart "$unit" >/dev/null || true
+	done
+fi
+
+if [ -x /usr/sbin/update-rc.d ]; then
+	for init in $inits_start $inits_restart; do
+		[ -x "/etc/init.d/$init" ] || continue
+		update-rc.d "$init" defaults >/dev/null || true
+	done
+fi
+
+if [ -x /usr/sbin/invoke-rc.d ]; then
+	for init in $inits_start; do
+		[ -x "/etc/init.d/$init" ] || continue
+		invoke-rc.d "$init" start || true
+	done
+	for init in $inits_restart; do
+		[ -x "/etc/init.d/$init" ] || continue
+		invoke-rc.d "$init" restart || true
+	done
+fi
+
+exit 0

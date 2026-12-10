@@ -1,0 +1,9 @@
+# openzfs-libzfsbootenv1 -- the ZFS label boot environment library.
+
+pkgname   openzfs-libzfsbootenv1
+arch      linux-any
+
+files     usr/lib/@MULTIARCH@/libzfsbootenv.so.*
+
+docs      COPYRIGHT
+docs      LICENSE

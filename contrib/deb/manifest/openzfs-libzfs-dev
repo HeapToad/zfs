@@ -1,0 +1,12 @@
+# openzfs-libzfs-dev -- headers, static libraries, .so links and pkg-config.
+
+pkgname   openzfs-libzfs-dev
+arch      linux-any
+
+files     usr/include/**
+files     usr/lib/@MULTIARCH@/*.a
+files     usr/lib/@MULTIARCH@/*.so
+files     usr/lib/@MULTIARCH@/pkgconfig/**
+
+docs      COPYRIGHT
+docs      LICENSE

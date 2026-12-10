@@ -1,0 +1,9 @@
+# openzfs-zfs-dkms -- the pruned kernel source tree and the DKMS registration.
+
+pkgname   openzfs-zfs-dkms
+arch      all
+
+files     usr/src/**
+
+docs      COPYRIGHT
+docs      LICENSE

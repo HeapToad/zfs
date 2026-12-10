@@ -1,0 +1,60 @@
+#!/bin/sh
+#
+# openzfs-zfsutils postrm: on purge forget unit state and runlevel links; on
+# plain removal keep them so admin choices survive upgrades.
+
+set -e
+
+units="zfs-import-cache.service zfs-import-scan.service zfs-load-key.service
+zfs-mount.service zfs-share.service zfs-volume-wait.service
+zfs-import.target zfs-volumes.target zfs.target"
+inits="zfs-import zfs-load-key zfs-mount zfs-share"
+
+case $1 in
+remove)
+	if command -v systemctl >/dev/null 2>&1 &&
+	    [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+	fi
+	exit 0
+	;;
+purge) ;;
+*) exit 0 ;;
+esac
+
+# Keep the masked units masked on purge (see postinst).
+unit_mask()
+{
+	for unit_dir in /usr/lib/systemd/system /lib/systemd/system; do
+		if [ -L "$unit_dir/$1" ] &&
+		    [ "$(readlink -- "$unit_dir/$1" 2>/dev/null)" = /dev/null ]
+		then
+			printf 'masked\n'
+			return 0
+		fi
+	done
+	return 0
+}
+
+if [ -x /usr/bin/deb-systemd-helper ]; then
+	for unit in $units; do
+		masked=$(unit_mask "$unit")
+		if [ -n "$masked" ]; then
+			continue
+		fi
+		deb-systemd-helper purge "$unit" >/dev/null || true
+		deb-systemd-helper unmask "$unit" >/dev/null || true
+	done
+	if command -v systemctl >/dev/null 2>&1 &&
+	    [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+	fi
+fi
+
+if [ -x /usr/sbin/update-rc.d ]; then
+	for init in $inits; do
+		update-rc.d -f "$init" remove >/dev/null || true
+	done
+fi
+
+exit 0

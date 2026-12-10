@@ -1,0 +1,12 @@
+#!/bin/sh
+#
+# openzfs-python3-pyzfs postinst: byte-compile the shipped .py files for every
+# installed Python 3; failure must not fail the install.
+
+set -e
+
+if [ "$1" = configure ] && [ -x /usr/bin/py3compile ]; then
+	/usr/bin/py3compile -p openzfs-python3-pyzfs || true
+fi
+
+exit 0

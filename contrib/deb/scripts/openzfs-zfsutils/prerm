@@ -1,0 +1,57 @@
+#!/bin/sh
+#
+# openzfs-zfsutils prerm: stop every unit and SysV script on removal; on
+# upgrade only zfs-share restarts.  zfs-zed.service belongs to
+# openzfs-zfs-zed.
+
+set -e
+
+services="zfs-import-cache.service zfs-import-scan.service zfs-load-key.service
+zfs-mount.service zfs-share.service zfs-volume-wait.service"
+inits="zfs-import zfs-load-key zfs-mount zfs-share"
+inits_restart="zfs-share"
+
+# Skip the masked units (see postinst).
+unit_mask()
+{
+	for unit_dir in /usr/lib/systemd/system /lib/systemd/system; do
+		if [ -L "$unit_dir/$1" ] &&
+		    [ "$(readlink -- "$unit_dir/$1" 2>/dev/null)" = /dev/null ]
+		then
+			printf 'masked\n'
+			return 0
+		fi
+	done
+	return 0
+}
+
+case $1 in
+remove | upgrade) ;;
+*) exit 0 ;;
+esac
+
+if [ "$1" = upgrade ]; then
+	if [ -x /usr/sbin/invoke-rc.d ]; then
+		invoke-rc.d "$inits_restart" stop || true
+	fi
+	exit 0
+fi
+
+if [ -x /usr/bin/deb-systemd-invoke ]; then
+	for unit in $services; do
+		masked=$(unit_mask "$unit")
+		if [ -n "$masked" ]; then
+			continue
+		fi
+		deb-systemd-invoke stop "$unit" >/dev/null || true
+	done
+fi
+
+if [ -x /usr/sbin/invoke-rc.d ]; then
+	for init in $inits; do
+		[ -x "/etc/init.d/$init" ] || continue
+		invoke-rc.d "$init" stop || true
+	done
+fi
+
+exit 0

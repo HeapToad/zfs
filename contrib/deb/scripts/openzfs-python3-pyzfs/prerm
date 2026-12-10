@@ -1,0 +1,11 @@
+#!/bin/sh
+#
+# openzfs-python3-pyzfs prerm: run py3clean before dpkg removes the .py files.
+
+set -e
+
+if [ "$1" = remove ] && [ -x /usr/bin/py3clean ]; then
+	/usr/bin/py3clean -p openzfs-python3-pyzfs || true
+fi
+
+exit 0
