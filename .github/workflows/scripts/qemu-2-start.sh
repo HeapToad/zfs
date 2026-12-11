@@ -94,8 +94,13 @@ case "$OS" in
     # TODO: Overwrite OSv to debian13 for virt-install until it's added to osinfo
     OSv="debian12"
     URL="https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2"
+    # UEFI with secure boot off.  With plain uefi=on the firmware enforces
+    # module signatures, and an unsigned out-of-tree module is then refused
+    # with "Key was rejected by service" -- which is fatal for vm0, where the
+    # packaging CI loads the modules it just built.  qemu-5-setup.sh already
+    # disables secure boot here for the same reason.
     OPTS[0]="--boot"
-    OPTS[1]="uefi=on"
+    OPTS[1]="firmware=efi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no"
     ;;
   fedora44)
     OSNAME="Fedora 44"

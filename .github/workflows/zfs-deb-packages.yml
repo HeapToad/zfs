@@ -1,0 +1,541 @@
+name: zfs-deb-packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'contrib/deb/**'
+      - 'config/deb.am'
+      - 'Makefile.am'
+      - 'module/Makefile.in'
+      - '.github/workflows/zfs-deb-packages.yml'
+      - '.github/workflows/scripts/qemu-deb-smoke.sh'
+
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.head_ref ||
+    (github.event_name == 'push' && github.ref) || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deb-packages:
+    name: deb-${{ matrix.os }}
+    runs-on: ubuntu-24.04
+    # GitHub caps a job at 360 minutes.  The per-step ceilings below are
+    # individual guards; this is the overall cap, made explicit.
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [debian12, debian13]
+    steps:
+    - uses: actions/checkout@v6
+      timeout-minutes: 10
+      with:
+        fetch-depth: 0
+
+    - name: Setup QEMU
+      timeout-minutes: 60
+      run: .github/workflows/scripts/qemu-1-setup.sh
+
+    - name: Start build machine
+      timeout-minutes: 20
+      run: .github/workflows/scripts/qemu-2-start.sh ${{ matrix.os }}
+
+    - name: Install dependencies
+      timeout-minutes: 60
+      run: .github/workflows/scripts/qemu-3-deps.sh --poweroff ${{ matrix.os }}
+
+    # Use `deb-all`, implemented by config/deb.am.  The alien targets are
+    # still the old path and must not be used here.
+    - name: Build debs from the checkout
+      timeout-minutes: 120
+      run: |
+        .github/workflows/scripts/qemu-prepare-for-build.sh
+        cat > /tmp/deb-step1.sh <<'REMOTE'
+        set -eu
+        export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        cd "$HOME/zfs"
+
+        echo "##[group]autogen and configure"
+        ./autogen.sh
+        ./configure --with-config=all
+        echo "##[endgroup]"
+
+        echo "##[group]make deb-all"
+        make -j"$(nproc)" deb-all
+        echo "##[endgroup]"
+
+        expect="openzfs-libnvpair3 openzfs-libzfs7 openzfs-libzpool7
+        openzfs-libzfsbootenv1 openzfs-libzfs-dev openzfs-zfsutils
+        openzfs-python3-pyzfs openzfs-pyzfs-doc openzfs-libpam-zfs
+        openzfs-zfs-zed openzfs-zfs-test openzfs-zfs-initramfs
+        openzfs-zfs-dracut openzfs-zfs-dkms"
+        missing=0
+        for p in $expect ; do
+          if ! find deb/out -maxdepth 1 -name "${p}_*.deb" -type f | grep -q . ; then
+            echo "::error::missing package $p"
+            missing=1
+          fi
+        done
+        if ! find deb/out -maxdepth 1 -name 'openzfs-zfs-modules-*_*.deb' -type f | grep -q . ; then
+          echo "::error::missing the per-kernel openzfs-zfs-modules package"
+          missing=1
+        fi
+        if ! find deb/out -maxdepth 1 -name 'openzfs-zfsutils-dbgsym_*.deb' -type f | grep -q . ; then
+          echo "::error::missing openzfs-zfsutils-dbgsym (the smoke test needs it)"
+          missing=1
+        fi
+        [ "$missing" -eq 0 ] || exit 1
+        echo "all 15 packages and the zfsutils dbgsym are present"
+        rm -rf /tmp/checkout-debs
+        cp -a deb/out /tmp/checkout-debs
+        ls -1 /tmp/checkout-debs
+        REMOTE
+        scp /tmp/deb-step1.sh zfs@vm0:/tmp/
+        ssh zfs@vm0 bash /tmp/deb-step1.sh
+
+    # The release tarball is the other supported way to build the packages:
+    # it must carry contrib/deb/** and produce the same packages as the
+    # checkout.
+    - name: Tarball parity
+      timeout-minutes: 180
+      run: |
+        set +e
+        cat > /tmp/deb-step2.sh <<'REMOTE'
+        set -eu
+        export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        cd "$HOME/zfs"
+
+        echo "##[group]Build the release tarball"
+        ./autogen.sh
+        ./configure --with-config=srpm
+        make dist
+        tarball=$(ls -1t zfs-*.tar.gz | head -n 1)
+        [ -n "$tarball" ]
+        echo "tarball: $tarball"
+        echo "##[endgroup]"
+
+        echo "##[group]Build from the tarball"
+        rm -rf /tmp/tarball-build
+        mkdir -p /tmp/tarball-build
+        tar -xzf "$tarball" -C /tmp/tarball-build
+        src=$(find /tmp/tarball-build -mindepth 1 -maxdepth 1 -type d | head -n 1)
+        [ -n "$src" ]
+        cd "$src"
+        ./configure --with-config=all
+        make -j"$(nproc)" deb-all
+
+        expect="openzfs-libnvpair3 openzfs-libzfs7 openzfs-libzpool7
+        openzfs-libzfsbootenv1 openzfs-libzfs-dev openzfs-zfsutils
+        openzfs-python3-pyzfs openzfs-pyzfs-doc openzfs-libpam-zfs
+        openzfs-zfs-zed openzfs-zfs-test openzfs-zfs-initramfs
+        openzfs-zfs-dracut openzfs-zfs-dkms"
+        missing=0
+        for p in $expect ; do
+          if ! find "$src/deb/out" -maxdepth 1 -name "${p}_*.deb" -type f |
+              grep -q . ; then
+            echo "::error::missing package $p"
+            missing=1
+          fi
+        done
+        if ! find "$src/deb/out" -maxdepth 1 \
+            -name 'openzfs-zfs-modules-*_*.deb' -type f | grep -q . ; then
+          echo "::error::missing the per-kernel openzfs-zfs-modules package"
+          missing=1
+        fi
+        if ! find "$src/deb/out" -maxdepth 1 \
+            -name 'openzfs-zfsutils-dbgsym_*.deb' -type f | grep -q . ; then
+          echo "::error::missing openzfs-zfsutils-dbgsym (the smoke test needs it)"
+          missing=1
+        fi
+        [ "$missing" -eq 0 ] || exit 1
+        echo "all 15 packages and the zfsutils dbgsym are present"
+        echo "##[endgroup]"
+
+        echo "##[group]Compare package sets"
+        base=/tmp/checkout-debs
+        tout="$src/deb/out"
+        rows=/tmp/deb-parity-rows.txt
+        details=/tmp/deb-parity-details.txt
+        : > "$rows"
+        : > "$details"
+        fail=0
+
+        filelist()
+        {
+          dpkg-deb -c "$1" |
+            awk '{ if ($1 ~ /^l/) print $1, $6, "->", $8; else print $1, $6 }' |
+            sed -E \
+                -e 's#(\.build-id/)[0-9a-f]{2}/[0-9a-f]+\.debug#\1@ID@.debug#' \
+                -e 's#(\.build-id/)[0-9a-f]{2}/#\1@ID@/#' |
+            sort
+        }
+        escape_version()
+        {
+          local v=$1
+          printf '%s\n' "${v//./\\.}"
+        }
+
+        for deb in "$base"/*.deb ; do
+          pkg=$(dpkg-deb -f "$deb" Package)
+          other=$(find "$tout" -maxdepth 1 -name "${pkg}_*.deb" -type f |
+            head -n 1)
+          if [ -z "$other" ] ; then
+            printf '| %s | FAIL: missing from tarball |\n' "$pkg" >> "$rows"
+            fail=1
+            continue
+          fi
+
+          filelist "$deb" > /tmp/parity-a.files
+          filelist "$other" > /tmp/parity-b.files
+
+          # What must match is the structure: the file list above (mode,
+          # path and symlink target, with the build-id path normalised), and
+          # the control area -- control, conffiles and the maintainer
+          # scripts.  Payload bytes cannot: the checkout is a development
+          # version whose binaries carry `git describe` (ZFS_META_ALIAS) and
+          # whose changelog carries both that version and a build timestamp,
+          # while a release tarball carries neither.  The build id hashes
+          # those binaries, so it and its `.build-id` path differ too, and
+          # DWARF records each build's own `-ffile-prefix-map` directory, so
+          # the debug payload differs by a few KiB.  md5sums, Build-Ids and
+          # Installed-Size are therefore normalised away; the file list is
+          # what proves that both builds ship the same files.
+          rm -rf /tmp/parity-a.ctrl.d /tmp/parity-b.ctrl.d
+          dpkg-deb -e "$deb" /tmp/parity-a.ctrl.d
+          dpkg-deb -e "$other" /tmp/parity-b.ctrl.d
+          rm -f /tmp/parity-a.ctrl.d/md5sums /tmp/parity-b.ctrl.d/md5sums
+          v1=$(escape_version "$(dpkg-deb -f "$deb" Version)")
+          v2=$(escape_version "$(dpkg-deb -f "$other" Version)")
+          for f in /tmp/parity-a.ctrl.d/* ; do
+            [ -f "$f" ] || continue
+            sed -i -e "s/$v1/@VERSION@/g" \
+                -e 's/^Installed-Size: .*/Installed-Size: @SIZE@/' \
+                -e 's/^Build-Ids: .*/Build-Ids: @IDS@/' "$f"
+          done
+          for f in /tmp/parity-b.ctrl.d/* ; do
+            [ -f "$f" ] || continue
+            sed -i -e "s/$v2/@VERSION@/g" \
+                -e 's/^Installed-Size: .*/Installed-Size: @SIZE@/' \
+                -e 's/^Build-Ids: .*/Build-Ids: @IDS@/' "$f"
+          done
+
+          if diff -u /tmp/parity-a.files /tmp/parity-b.files \
+              > /tmp/parity-files.diff ; then
+            files_ok=0
+          else
+            files_ok=1
+          fi
+          if diff -ru /tmp/parity-a.ctrl.d /tmp/parity-b.ctrl.d \
+              > /tmp/parity-ctrl.diff ; then
+            ctrl_ok=0
+          else
+            ctrl_ok=1
+          fi
+          if [ "$files_ok" -eq 0 ] && [ "$ctrl_ok" -eq 0 ] ; then
+            printf '| %s | PASS |\n' "$pkg" >> "$rows"
+          else
+            printf '| %s | FAIL |\n' "$pkg" >> "$rows"
+            {
+              echo "### $pkg"
+              cat /tmp/parity-files.diff /tmp/parity-ctrl.diff
+              echo
+            } >> "$details"
+            fail=1
+          fi
+        done
+
+        for deb in "$tout"/*.deb ; do
+          pkg=$(dpkg-deb -f "$deb" Package)
+          if ! find "$base" -maxdepth 1 -name "${pkg}_*.deb" -type f |
+              grep -q . ; then
+            printf '| %s | FAIL: only in tarball |\n' "$pkg" >> "$rows"
+            fail=1
+          fi
+        done
+
+        {
+          echo "# Debian package parity: checkout vs release tarball"
+          echo
+          echo "| Package | Result |"
+          echo "|:---|:---|"
+          cat "$rows"
+          if [ -s "$details" ] ; then
+            echo
+            echo "## Differences"
+            echo '```'
+            cat "$details"
+            echo '```'
+          fi
+        } > /tmp/deb-parity.txt
+        cat /tmp/deb-parity.txt
+        echo "##[endgroup]"
+
+        if [ "$fail" -ne 0 ] ; then
+          echo "::error::checkout and tarball package sets differ"
+          exit 1
+        fi
+        REMOTE
+        scp /tmp/deb-step2.sh zfs@vm0:/tmp/
+        ssh zfs@vm0 bash /tmp/deb-step2.sh
+        rc=$?
+        scp zfs@vm0:/tmp/deb-parity.txt "parity-${{ matrix.os }}.txt" || true
+        exit $rc
+
+    - name: kmod lifecycle and smoke test
+      timeout-minutes: 60
+      run: |
+        set +e
+        cat > /tmp/deb-step3.sh <<'REMOTE'
+        set -eu
+        export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        export DEBIAN_FRONTEND="noninteractive"
+        cd "$HOME/zfs"
+
+        echo "##[group]Purge any pre-installed zfs packages"
+        pre=$(dpkg-query -W -f='${binary:Package} ${db:Status-Abbrev}\n' \
+          'openzfs-*' 'zfs*' 2>/dev/null | awk '$2 ~ /^i/ {print $1}' || true)
+        if [ -n "$pre" ] ; then
+          # shellcheck disable=SC2086
+          sudo apt-get purge -y $pre
+        fi
+        echo "##[endgroup]"
+
+        echo "##[group]Install the kmod package set"
+        mapfile -t kmod_debs < <(
+          find /tmp/checkout-debs -maxdepth 1 -name '*.deb' \
+            ! -name '*-dbgsym_*' ! -name '*-dkms_*' ! -name '*-dracut_*' |
+            sort
+        )
+        sudo apt-get install -y "${kmod_debs[@]}"
+        echo "##[endgroup]"
+
+        echo "##[group]Smoke test"
+        set +e
+        sudo DEB_OUT=/tmp/checkout-debs \
+          .github/workflows/scripts/qemu-deb-smoke.sh 2>&1 |
+          tee /tmp/deb-smoke.log
+        smoke_rc=${PIPESTATUS[0]}
+        set -e
+        echo "smoke exit: $smoke_rc"
+        echo "##[endgroup]"
+
+        echo "##[group]Purge the installed set"
+        post=$(dpkg-query -W -f='${binary:Package} ${db:Status-Abbrev}\n' \
+          'openzfs-*' 2>/dev/null | awk '$2 ~ /^i/ {print $1}' || true)
+        if [ -n "$post" ] ; then
+          # shellcheck disable=SC2086
+          sudo apt-get purge -y $post
+        fi
+        echo "##[endgroup]"
+
+        exit "$smoke_rc"
+        REMOTE
+        scp /tmp/deb-step3.sh zfs@vm0:/tmp/
+        ssh zfs@vm0 bash /tmp/deb-step3.sh
+        rc=$?
+        scp zfs@vm0:/tmp/deb-smoke.log "smoke-${{ matrix.os }}.log" || true
+        exit $rc
+
+    - name: DKMS and a second kernel
+      timeout-minutes: 60
+      run: |
+        cat > /tmp/deb-step4.sh <<'REMOTE'
+        set -eu
+        export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        export DEBIAN_FRONTEND="noninteractive"
+
+        running=$(uname -r)
+
+        echo "##[group]Install openzfs-zfs-dkms"
+        sudo apt-get install -y /tmp/checkout-debs/openzfs-zfs-dkms_*.deb
+        dkms status
+        if ! dkms status -m zfs | grep -q 'installed' ; then
+          echo "::error::dkms did not build zfs for the running kernel"
+          exit 1
+        fi
+        ver=$(dkms status -m zfs |
+          sed -n 's#^zfs/\([^,]*\),.*#\1#p' | head -n 1)
+        if [ -z "$ver" ] ; then
+          echo "::error::cannot determine the dkms module version"
+          exit 1
+        fi
+        echo "dkms module version: $ver"
+        echo "##[endgroup]"
+
+        echo "##[group]Install a second kernel from backports"
+        . /etc/os-release
+        suite="${VERSION_CODENAME}-backports"
+        echo "deb http://deb.debian.org/debian ${suite} main" |
+          sudo tee /etc/apt/sources.list.d/zfs-backports.list >/dev/null
+        if ! sudo apt-get update ; then
+          echo "::error::$ID $VERSION_CODENAME: apt-get update failed after adding ${suite}"
+          exit 1
+        fi
+
+        kernels()
+        {
+          ls -1 /lib/modules 2>/dev/null | sort
+        }
+        before=$(kernels)
+        if ! sudo apt-get install -y -t "$suite" linux-image-amd64 \
+            linux-headers-amd64 ; then
+          echo "::error::$ID $VERSION_CODENAME has no usable kernel in $suite"
+          exit 1
+        fi
+        after=$(kernels)
+        new=$(comm -13 <(printf '%s\n' "$before") \
+          <(printf '%s\n' "$after") | grep -v '^$' | head -n 1 || true)
+        if [ -z "$new" ] ; then
+          echo "::error::$ID $VERSION_CODENAME: $suite installed no new kernel release"
+          exit 1
+        fi
+        if [ "$new" = "$running" ] ; then
+          echo "::error::$ID $VERSION_CODENAME: the new kernel release is still $running"
+          exit 1
+        fi
+        echo "new kernel release: $new"
+        sudo apt-get install -y "linux-headers-$new"
+        if [ ! -d "/lib/modules/$new/build" ] ; then
+          echo "::error::no kernel headers for $new"
+          exit 1
+        fi
+        echo "##[endgroup]"
+
+        echo "##[group]Rebuild zfs for the second kernel"
+        sudo dkms autoinstall -k "$new" ||
+          sudo dkms install -k "$new" -m zfs -v "$ver"
+        for k in "$running" "$new" ; do
+          if ! dkms status -m zfs -v "$ver" | grep -F ", $k," ; then
+            echo "::error::dkms status does not list kernel $k"
+            exit 1
+          fi
+        done
+        dkms status
+        echo "##[endgroup]"
+
+        echo "##[group]Purge the dkms package"
+        sudo apt-get purge -y openzfs-zfs-dkms
+        echo "##[endgroup]"
+        REMOTE
+        scp /tmp/deb-step4.sh zfs@vm0:/tmp/
+        ssh zfs@vm0 bash /tmp/deb-step4.sh
+
+    - name: Distro package replacement both ways
+      timeout-minutes: 60
+      run: |
+        cat > /tmp/deb-step5.sh <<'REMOTE'
+        set -eu
+        export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        export DEBIAN_FRONTEND="noninteractive"
+        . /etc/os-release
+
+        # zfsutils-linux lives in contrib, which the cloud images may not
+        # enable.
+        if ! grep -rqs 'contrib' /etc/apt/sources.list \
+            /etc/apt/sources.list.d/*.sources 2>/dev/null ; then
+          if [ -f /etc/apt/sources.list.d/debian.sources ] ; then
+            sudo sed -i 's/^Components: \(.*\)$/Components: \1 contrib/' \
+              /etc/apt/sources.list.d/debian.sources
+          fi
+          if [ -f /etc/apt/sources.list ] ; then
+            sudo sed -i 's/^\(deb .* main\)\(.*\)$/\1 contrib\2/' \
+              /etc/apt/sources.list
+          fi
+        fi
+        sudo apt-get update
+        if ! apt-cache show zfsutils-linux >/dev/null 2>&1 ; then
+          echo "::error::$ID $VERSION_CODENAME: zfsutils-linux is not available"
+          exit 1
+        fi
+
+        echo "##[group]Install the distro set"
+        sudo apt-get install -y --no-install-recommends zfsutils-linux
+        if ! dpkg-query -W -f='${db:Status-Abbrev}' zfsutils-linux |
+            grep -q '^ii' ; then
+          echo "::error::zfsutils-linux is not installed"
+          exit 1
+        fi
+        echo "##[endgroup]"
+
+        echo "##[group]Replace it with the openzfs userspace set"
+        openzfs_set=()
+        openzfs_names=()
+        for p in openzfs-libnvpair3 openzfs-libzfs7 openzfs-libzpool7 \
+            openzfs-libzfsbootenv1 openzfs-libzfs-dev openzfs-zfsutils ; do
+          deb=$(find /tmp/checkout-debs -maxdepth 1 -name "${p}_*.deb" \
+            -print -quit)
+          if [ -z "$deb" ] ; then
+            echo "::error::missing $p in /tmp/checkout-debs"
+            exit 1
+          fi
+          openzfs_set+=("$deb")
+          openzfs_names+=("$p")
+        done
+        sudo apt-get install -y --no-install-recommends "${openzfs_set[@]}"
+        if ! dpkg-query -W -f='${db:Status-Abbrev}' openzfs-zfsutils |
+            grep -q '^ii' ; then
+          echo "::error::openzfs-zfsutils is not installed"
+          exit 1
+        fi
+        if dpkg-query -W -f='${db:Status-Abbrev}' zfsutils-linux \
+            2>/dev/null | grep -q '^ii' ; then
+          echo "::error::zfsutils-linux survived the replacement"
+          exit 1
+        fi
+        echo "##[endgroup]"
+
+        echo "##[group]Assert the distro set is gone"
+        for p in zfsutils-linux zfs-zed zfs-initramfs zfs-dkms ; do
+          if dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null |
+              grep -q '^ii' ; then
+            echo "::error::$p survived the replacement"
+            exit 1
+          fi
+        done
+        owner=$(dpkg-query -S /usr/sbin/zfs 2>/dev/null |
+          awk -F: '{print $1}' | sort -u)
+        if [ "$owner" != "openzfs-zfsutils" ] ; then
+          echo "::error::/usr/sbin/zfs is owned by '$owner', expected openzfs-zfsutils"
+          exit 1
+        fi
+        if [ -n "$(dpkg --audit)" ] ; then
+          echo "::error::dpkg --audit reports a broken package after the replacement"
+          dpkg --audit
+          exit 1
+        fi
+        echo "##[endgroup]"
+
+        echo "##[group]Restore the distro set"
+        sudo apt-get purge -y "${openzfs_names[@]}"
+        sudo apt-get install -y --no-install-recommends zfsutils-linux
+        if ! dpkg-query -W -f='${db:Status-Abbrev}' zfsutils-linux |
+            grep -q '^ii' ; then
+          echo "::error::zfsutils-linux was not restored"
+          exit 1
+        fi
+        for p in "${openzfs_names[@]}" ; do
+          if dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null |
+              grep -q '^ii' ; then
+            echo "::error::$p survived the purge"
+            exit 1
+          fi
+        done
+        echo "##[endgroup]"
+        REMOTE
+        scp /tmp/deb-step5.sh zfs@vm0:/tmp/
+        ssh zfs@vm0 bash /tmp/deb-step5.sh
+
+    - uses: actions/upload-artifact@v7
+      if: always()
+      timeout-minutes: 10
+      with:
+        name: deb-packages-${{ matrix.os }}
+        path: |
+          parity-${{ matrix.os }}.txt
+          smoke-${{ matrix.os }}.log
+        if-no-files-found: ignore
