@@ -49,8 +49,8 @@ jobs:
       timeout-minutes: 60
       run: .github/workflows/scripts/qemu-3-deps.sh --poweroff ${{ matrix.os }}
 
-    # Use `deb-all`, implemented by config/deb.am.  The alien targets are
-    # still the old path and must not be used here.
+    # Use deb-all, implemented by config/deb.am.  The alien bodies were
+    # removed in phase 3; deb/deb-all are the only Debian path.
     - name: Build debs from the checkout
       timeout-minutes: 120
       run: |

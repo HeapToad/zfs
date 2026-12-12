@@ -1,144 +1,7 @@
 # SPDX-License-Identifier: CDDL-1.0
-PHONY += deb-kmod deb-dkms deb-utils deb deb-local deb-local-common \
-	native-deb-local native-deb-utils native-deb-kmod native-deb \
-	native-deb-check-build-dep
 
-native-deb-local: native-deb-check-build-dep deb-local-common
-
-deb-local-common:
-	@(if test "${HAVE_DPKGBUILD}" = "no"; then \
-		echo -e "\n" \
-	"*** Required util ${DPKGBUILD} missing.  Please install the\n" \
-	"*** package for your distribution which provides ${DPKGBUILD},\n" \
-	"*** re-run configure, and try again.\n"; \
-		exit 1; \
-	fi)
-
-deb-local: deb-local-common
-	@(if test "${HAVE_ALIEN}" = "no"; then \
-		echo -e "\n" \
-	"*** Required util ${ALIEN} missing.  Please install the\n" \
-	"*** package for your distribution which provides ${ALIEN},\n" \
-	"*** re-run configure, and try again.\n"; \
-		exit 1; \
-	fi; \
-        if test "${ALIEN_MAJOR}" = "8" && \
-           test "${ALIEN_MINOR}" = "95"; then \
-        if test "${ALIEN_POINT}" = "1" || \
-           test "${ALIEN_POINT}" = "2" || \
-           test "${ALIEN_POINT}" = "3"; then \
-                /bin/echo -e "\n" \
-        "*** Installed version of ${ALIEN} is known to be broken;\n" \
-        "*** attempting to generate debs will fail! See\n" \
-        "*** https://github.com/openzfs/zfs/issues/11650 for details.\n"; \
-                exit 1; \
-        fi; \
-        fi)
-	if test "$(RPM_DBPATH)"; then \
-		mkdir -p "$(RPM_DBPATH)" "$(abs_builddir)/.config/rpm"; \
-		echo "%_dbpath $(RPM_DBPATH)" >"$(abs_builddir)/.config/rpm/macros"; \
-	fi
-
-deb-kmod: deb-local rpm-kmod
-	name=${PACKAGE}; \
-	version=${VERSION}-${RELEASE}; \
-	arch=`$(RPM) -qp $${name}-kmod-$${version}.src.rpm --qf %{arch} | tail -1`; \
-	debarch=`$(DPKG) --print-architecture`; \
-	pkg1=kmod-$${name}*$${version}.$${arch}.rpm; \
-	HOME=`test "$(RPM_DBPATH)" && echo "$(abs_builddir)" || echo "$${HOME}"` \
-	fakeroot $(ALIEN) -k --scripts --to-deb --target=$$debarch $$pkg1 || exit 1; \
-	$(RM) $$pkg1
-
-
-deb-dkms: deb-local rpm-dkms
-	name=${PACKAGE}; \
-	version=${VERSION}-${RELEASE}; \
-	arch=`$(RPM) -qp $${name}-dkms-$${version}.src.rpm --qf %{arch} | tail -1`; \
-	debarch=`$(DPKG) --print-architecture`; \
-	pkg1=$${name}-dkms-$${version}.$${arch}.rpm; \
-	HOME=`test "$(RPM_DBPATH)" && echo "$(abs_builddir)" || echo "$${HOME}"` \
-	fakeroot $(ALIEN) -k --scripts --to-deb --target=$$debarch $$pkg1 || exit 1; \
-	$(RM) $$pkg1
-
-deb-utils: deb-local rpm-utils-initramfs
-	name=${PACKAGE}; \
-	version=${VERSION}-${RELEASE}; \
-	arch=`$(RPM) -qp $${name}-$${version}.src.rpm --qf %{arch} | tail -1`; \
-	debarch=`$(DPKG) --print-architecture`; \
-	pkg1=$${name}-$${version}.$${arch}.rpm; \
-	pkg2=libnvpair3-$${version}.$${arch}.rpm; \
-	pkg3=libzfs7-$${version}.$${arch}.rpm; \
-	pkg4=libzpool7-$${version}.$${arch}.rpm; \
-	pkg5=libzfs7-devel-$${version}.$${arch}.rpm; \
-	pkg6=$${name}-test-$${version}.$${arch}.rpm; \
-	pkg7=$${name}-dracut-$${version}.noarch.rpm; \
-	pkg8=$${name}-initramfs-$${version}.$${arch}.rpm; \
-	pkg9=`ls python3-pyzfs-$${version}.noarch.rpm 2>/dev/null`; \
-	pkg10=`ls pam_zfs_key-$${version}.$${arch}.rpm 2>/dev/null`; \
-## Arguments need to be passed to dh_shlibdeps. Alien provides no mechanism
-## to do this, so we install a shim onto the path which calls the real
-## dh_shlibdeps with the required arguments.
-	path_prepend=`mktemp -d /tmp/intercept.XXXXXX`; \
-	echo "#!$(SHELL)" > $${path_prepend}/dh_shlibdeps; \
-	echo "`which dh_shlibdeps` -- \
-	 -xlibnvpair3linux -xlibzfs7linux -xlibzpool7linux" \
-	 >> $${path_prepend}/dh_shlibdeps; \
-## These -x arguments are passed to dpkg-shlibdeps, which exclude the
-## Debianized packages from the auto-generated dependencies of the new debs,
-## which should NOT be mixed with the alien-generated debs created here
-	chmod +x $${path_prepend}/dh_shlibdeps; \
-	env "PATH=$${path_prepend}:$${PATH}" \
-	    HOME=`test "$(RPM_DBPATH)" && echo "$(abs_builddir)" || echo "$${HOME}"` \
-	fakeroot $(ALIEN) -k --scripts --to-deb --target=$$debarch \
-	    $$pkg1 $$pkg2 $$pkg3 $$pkg4 $$pkg5 $$pkg6 $$pkg7 \
-	    $$pkg8 $$pkg9 $$pkg10 $$pkg11 || exit 1; \
-	$(RM) $${path_prepend}/dh_shlibdeps; \
-	rmdir $${path_prepend}; \
-	$(RM) $$pkg1 $$pkg2 $$pkg3 $$pkg4 $$pkg5 $$pkg6 $$pkg7 \
-	    $$pkg8 $$pkg9 $$pkg10 $$pkg11;
-
-deb: deb-kmod deb-dkms deb-utils
-
-debian:
-	cp -r $(srcdir)/contrib/debian debian; chmod +x debian/rules;
-
-native-deb-check-build-dep:
-	exec <$(srcdir)/contrib/debian/control; \
-	while read LINE; do \
-		if [ -z "$${LINE##Build-Depends:*}" ]; then \
-			BDEP="$${LINE#Build-Depends: }"; \
-			while read LINE; do \
-				[ "$${LINE%%*,}" ] && break; \
-				BDEP="$${BDEP%%,},$${LINE%%,}"; \
-			done; break; \
-		fi ; \
-	done; \
-	if apt -s satisfy "$${BDEP}" 2>/dev/null | grep -q "^Inst"; then \
-		/bin/echo -e "\n" \
-		"*** Dependencies needed to build native debian package have\n" \
-		"*** not been met. To install them, run:\n" \
-		"*** apt satisfy \"$${BDEP}\"\n"; \
-		exit 1; \
-	fi
-
-native-deb-utils: native-deb-local debian
-	while [ -f debian/deb-build.lock ]; do sleep 1; done && \
-	echo "native-deb-utils" > debian/deb-build.lock && \
-	trap '$(RM) -f debian/deb-build.lock' EXIT && \
-	cp $(srcdir)/contrib/debian/control debian/control && \
-	$(DPKGBUILD) -b -rfakeroot -us -uc
-
-native-deb-kmod: native-deb-local debian
-	while [ -f debian/deb-build.lock ]; do sleep 1; done && \
-	echo "native-deb-kmod" > debian/deb-build.lock && \
-	trap '$(RM) -f debian/deb-build.lock' EXIT && \
-	sh $(srcdir)/scripts/make_gitrev.sh && \
-	fakeroot debian/rules override_dh_binary-modules
-
-native-deb: native-deb-utils native-deb-kmod
-
-## Phase 1 foundations for the new packager (D17).  The alien deb/deb-utils/
-## deb-kmod/deb-dkms targets above stay untouched until cutover (Phase 3 T2).
+## The native packager (D17).  From Phase 3 T2 this is the only Debian
+## packaging path; the alien deb targets and the contrib/debian fork are gone.
 
 DEB_SRC_PARENT = $(abs_top_builddir)/deb/src
 DEB_SRC_NAME = $(PACKAGE)-$(VERSION)
@@ -148,8 +11,9 @@ DEB_STAGE_KMOD = $(abs_top_builddir)/deb/stage/kmod
 DEB_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null \
 	|| gcc -print-multiarch 2>/dev/null)
 ## The kernel release the modules package is built for: `uname -r` with any
-## leading epoch stripped, the form contrib/debian/rules.in:14 used for both
-## the package name and Depends.  Override it to package for another kernel.
+## leading epoch stripped, the form the deleted fork's contrib/debian/rules.in
+## used for both the package name and Depends.  Override it to package for
+## another kernel.
 DEB_KVERS ?= $(shell uname -r 2>/dev/null | sed 's/^[0-9][0-9]*://')
 DEB_CONFIGURE_OPTS ?=
 
@@ -321,8 +185,9 @@ DEB_MKDEB_ENV = \
 ## Set DEB_CLASSIFY_OPTS=--allow-unassigned to inspect a half-finished stage.
 DEB_CLASSIFY_OPTS ?=
 
-## Tool and build-dependency preflight.  This is what native-deb-check-build-dep
-## did for the debhelper path; the alien targets above keep their own copy.
+## Tool and build-dependency preflight.  This is what the deleted
+## native-deb-check-build-dep target did for the debhelper path; the removed
+## alien targets kept their own copy.
 PHONY += deb-tools-check
 deb-tools-check:
 	$(DEB_MKDEB_ENV) $(DEB_MKDEB) check
@@ -353,6 +218,26 @@ deb-libs: $(addprefix deb-pkg-,$(DEB_PKG_LIBS))
 
 PHONY += deb-all
 deb-all: $(addprefix deb-pkg-,$(DEB_PKG_ALL))
+
+## Group aliases.  `deb` is the user-facing entry point (see
+## contrib/deb/README.md) and `deb-utils`/`deb-kmod`/`deb-dkms` keep
+## `make pkg*` working.
+DEB_PKG_KMOD = openzfs-zfs-modules-$(DEB_KVERS)
+DEB_PKG_DKMS = openzfs-zfs-dkms
+DEB_PKG_UTILS = $(filter-out $(DEB_PKG_KMOD) $(DEB_PKG_DKMS),$(DEB_PKG_ALL))
+
+PHONY += deb
+deb: deb-all
+
+PHONY += deb-utils deb-kmod deb-dkms
+deb-utils: $(addprefix deb-pkg-,$(DEB_PKG_UTILS))
+deb-kmod: $(addprefix deb-pkg-,$(DEB_PKG_KMOD))
+deb-dkms: $(addprefix deb-pkg-,$(DEB_PKG_DKMS))
+
+## Deprecated for one release; all three are aliases of the full set.
+PHONY += native-deb native-deb-utils native-deb-kmod
+native-deb native-deb-utils native-deb-kmod: deb-all
+	@echo "warning: '$@' is deprecated; use 'make deb' or 'make deb-all'" >&2
 
 ## The packager itself travels in the distribution tarball so that `make
 ## deb-all` works from a release tarball as well as from a checkout, and it is

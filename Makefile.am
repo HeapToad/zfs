@@ -112,9 +112,7 @@ dist-hook:
 # the top-level distdir with the directory name overridden and prune the
 # userland-only bulk.  What is kept is every configure input (AC_CONFIG_FILES
 # and AC_CONFIG_HEADERS) plus what the kernel build and BUILD_LINUX includes
-# need; no sed/awk surgery on configure.ac or Makefile.am.  See
-# .meta/packaging/05-proposed-architecture.md and
-# .meta/packaging/06-decisions.md (D16).
+# need; no sed/awk surgery on configure.ac or Makefile.am.
 DIST_KERNEL_NAME = zfs-kernel-$(VERSION)
 DIST_KERNEL_DIR = $(abs_builddir)/$(DIST_KERNEL_NAME)
 
@@ -142,12 +140,7 @@ dist-kernel:
 		    ! -path "$(DIST_KERNEL_DIR)/tests/zfs-tests/tests/Makefile.in" \
 		    -delete; \
 	fi
-	if test -d "$(DIST_KERNEL_DIR)/contrib"; then \
-		find "$(DIST_KERNEL_DIR)/contrib" -type f \
-		    ! -path "$(DIST_KERNEL_DIR)/contrib/debian/rules.in" \
-		    ! -path "$(DIST_KERNEL_DIR)/contrib/debian/changelog.in" \
-		    -delete; \
-	fi
+	$(RM) -R "$(DIST_KERNEL_DIR)/contrib"
 	find "$(DIST_KERNEL_DIR)" -depth -type d -empty -delete
 
 PHONY += codecheck $(CHECKS)

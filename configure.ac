@@ -59,8 +59,6 @@ ZFS_AC_METASLAB_TRACING
 ZFS_AC_OBJTOOL_WERROR
 
 AC_CONFIG_FILES([
-	contrib/debian/rules
-	contrib/debian/changelog
 	Makefile
 	include/Makefile
 	lib/libzfs/libzfs.pc

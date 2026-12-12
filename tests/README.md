@@ -16,7 +16,7 @@ may be provided for your distribution.
 
     - Installed from source
     $ rpm -ivh ./zfs-test*.rpm, or
-    $ dpkg -i ./zfs-test*.deb,
+    $ dpkg -i deb/out/openzfs-zfs-test_*.deb
 
     - Installed from package repository
     $ yum install zfs-test

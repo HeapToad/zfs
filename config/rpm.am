@@ -44,10 +44,10 @@ rpm-dkms: srpm-dkms
 # The rpm-utils and rpm-utils-initramfs targets are identical except for the
 # zfs-initramfs package: rpm-utils never includes it, rpm-utils-initramfs
 # includes it if detected at configure time. The zfs-initramfs package does
-# not work on any known RPM-based distribution and the resulting RPM is only
-# used to create a Debian package. The rpm-utils-initramfs target is not
-# intended to be specified by the user directly, it is provided as a
-# dependency of the deb-utils target.
+# not work on any known RPM-based distribution. The rpm-utils-initramfs
+# target is not intended to be specified by the user directly; it is kept for
+# compatibility and no in-tree target depends on it now that the alien deb
+# path is gone.
 
 rpm-utils: srpm-utils
 	$(MAKE) $(AM_MAKEFLAGS) pkg="${PACKAGE}" \

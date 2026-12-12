@@ -1,13 +1,12 @@
 # `contrib/deb/` — the OpenZFS Debian packager
 
-This directory is the Debian packaging path that replaces `contrib/debian/`
-(debhelper + `dpkg-buildpackage`) and the alien `make deb*` targets. It is
-plain POSIX shell plus `dpkg-deb`; there is no `debian/` directory at the
-source root, no `dpkg-buildpackage`, and no alien (design:
-`.meta/packaging/05-proposed-architecture.md`, decisions:
-`.meta/packaging/06-decisions.md`).
+This directory is the only Debian packaging path. It is plain POSIX shell plus
+`dpkg-deb`; there is no `debian/` directory at the source root, no
+`dpkg-buildpackage`, and no alien. The former `contrib/debian/` fork
+(debhelper + `dpkg-buildpackage`) and the alien `make deb*` targets have been
+removed.
 
-Scope: the policy layer and all fifteen binary packages the fork builds —
+Scope: the policy layer and all fifteen binary packages —
 five libraries, `zfsutils`, `python3-pyzfs`, `pyzfs-doc`, `libpam-zfs`,
 `zfs-zed`, `zfs-test`, `zfs-initramfs`, `zfs-dracut`, `zfs-dkms` and one
 `zfs-modules-<KVERS>` per kernel release.
@@ -35,8 +34,13 @@ From a configured top-level build tree (the developer's own build is never
 reused or reconfigured):
 
 ```sh
-make -j8 deb-all        # all fifteen packages, into deb/out/
+make -j8 deb            # all fifteen packages, into deb/out/ (alias: deb-all)
 ```
+
+`make deb` is the user-facing entry point and is an alias of `make deb-all`.
+The old `native-deb`, `native-deb-utils` and `native-deb-kmod` names are
+deprecated aliases of the full set for one release; they warn and then run
+`deb-all`.
 
 `deb-build` depends on `deb-configure`, so the `make distdir` copy is
 recreated from the current sources before every build. `make deb-configure`
@@ -84,7 +88,7 @@ DEB_VERSION=2.4.99-1.1806.g94882dbc3 DEB_SOURCE_NAME=openzfs-linux \
 | `openzfs-libzfsbootenv1` | `libzfsbootenv.so.*` | as above |
 | `openzfs-libzfs-dev` | headers, `.a`, `.so` links, `.pc` | |
 | `openzfs-zfsutils` | commands, helpers, units, man pages | unit + init script handling |
-| `openzfs-python3-pyzfs` | `libzfs_core` under `site-packages` | `py3compile`/`py3clean` |
+| `openzfs-python3-pyzfs` | `libzfs_core` under `dist-packages` | `py3compile`/`py3clean` |
 | `openzfs-pyzfs-doc` | rendered sphinx HTML | `gen` hook, `nodoc` |
 | `openzfs-libpam-zfs` | `pam_zfs_key.so` + PAM profile | `pam-auth-update` |
 | `openzfs-zfs-zed` | `zed`, zedlets, unit, init script | unit handling |
@@ -128,12 +132,12 @@ on a `rename` source that is not in the stage. Globs mean a new man page or a
 new compatibility file needs no packaging edit; conffiles and the files
 debhelper used to ship implicitly are listed explicitly.
 
-`drop` is the replacement for `contrib/debian/not-installed`: a path that the
-build stages but no package ships (today `usr/share/zfs/zfs-helpers.sh` and the
-`site-packages` byte-compiled cache). Dropping is global, so a stale `drop` is
-reported like a stale glob. `*.la` files are dropped from every package before
-classification, the same way `contrib/debian/rules.in` deleted them before
-`dh_install`.
+`drop` is the replacement for the deleted fork's `contrib/debian/not-installed`:
+a path that the build stages but no package ships (today
+`usr/share/zfs/zfs-helpers.sh` and the `dist-packages` byte-compiled cache).
+Dropping is global, so a stale `drop` is reported like a stale glob. `*.la`
+files are dropped from every package before classification, the same way the
+deleted fork's `contrib/debian/rules.in` deleted them before `dh_install`.
 
 `docs` is the baseline's per-package `debian/package.docs` file: the upstream
 `COPYRIGHT`/`LICENSE` pair, which only some packages had (D19). The generated
@@ -157,9 +161,15 @@ appear (`dpkg-deb` would ship them literally). Four tokens expand:
   baseline (`linux-libc-dev (>= 4.18~)`, `linux-libc-dev (<< 7.4~)`).
 
 The relations are the Debian 12 baseline's expanded control (D18), which is the
-specification for this layer. `dpkg-shlibdeps` is therefore never consulted and
-`dpkg-dev` is not required: the shlibs files this packager writes are for
-*consumers* of the libraries, not for computing our own `Depends`. Run with
+specification for this layer. Two floors are capped at the build host's
+versions, because a package built on an older release links against that
+release: `libc6 (>= …)` is lowered to the host's `libc6` version and
+`libjs-sphinxdoc (>= …)` to the host's `python3-sphinx` version when the
+template asks for more than the host provides (Ubuntu 22.04: 2.36 -> 2.35,
+5.2 -> 4.3.2). A newer host keeps the template value, so the Debian 12
+control is unchanged. `dpkg-shlibdeps` is still never consulted and `dpkg-dev`
+is not required: the shlibs files this packager writes are for *consumers* of
+the libraries, not for computing our own `Depends`. Run with
 `DEB_VERSION` set to the baseline version and `DEB_SOURCE_NAME=openzfs-linux`,
 the generated control differs from the baseline only in `Installed-Size`, which
 is recomputed from the real payload.
@@ -199,7 +209,7 @@ What each package does:
 
 | Package | Scripts | Behaviour |
 |---|---|---|
-| `openzfs-zfsutils` | `postinst`, `prerm`, `postrm` | the fork's `dh_installsystemd --no-stop-on-upgrade` and `dh_installinit` handling: `modprobe -v zfs` (non-fatal), enable the units with `deb-systemd-helper` (honouring a locally disabled one), restart the services, `update-rc.d defaults` + `start` for `zfs-import`/`zfs-load-key`/`zfs-mount`, `restart` for `zfs-share`; prerm stops everything on removal and only `zfs-share` on upgrade; postrm reloads systemd and purges unit state and runlevel links on purge. `zfs-zed.service` is never touched (D9) |
+| `openzfs-zfsutils` | `postinst`, `prerm`, `postrm` | the deleted fork's `dh_installsystemd --no-stop-on-upgrade` and `dh_installinit` handling: `modprobe -v zfs` (non-fatal), enable the units with `deb-systemd-helper` (honouring a locally disabled one), restart the services, `update-rc.d defaults` + `start` for `zfs-import`/`zfs-load-key`/`zfs-mount`, `restart` for `zfs-share`; prerm stops everything on removal and only `zfs-share` on upgrade; postrm reloads systemd and purges unit state and runlevel links on purge. `zfs-zed.service` is never touched (D9) |
 | `openzfs-python3-pyzfs` | `postinst`, `prerm` | `py3compile -p` on configure, `py3clean -p` on remove; no `.pyc` in the payload |
 | `openzfs-libpam-zfs` | `postinst`, `prerm` | `pam-auth-update --package`, `--package --remove zfs_key`; silent without it |
 | `openzfs-zfs-zed` | `postinst`, `prerm`, `postrm` | clears `/dev/null` and dangling zedlet overrides, enables `zfs-zed.service` with `deb-systemd-helper` (honouring a locally disabled unit), reloads systemd, and registers and starts the SysV script; reloads systemd and stops on remove; purges unit state and overrides on purge |
@@ -207,13 +217,21 @@ What each package does:
 | `openzfs-zfs-modules-<KVERS>` | `postinst`, `postrm` | `depmod -a <KVERS>` when that kernel's tree still exists, reboot notification on configure |
 | the other nine | none | `ldconfig` and `update-initramfs` triggers only |
 
-Everything is rewritten from scratch (D13), not copied from `contrib/debian/`:
-the scripts share their behaviour with the fork's, not their provenance.
+The maintainer scripts are rewritten from scratch (D13): they share their
+behaviour with the deleted fork's, not their provenance.
+
+## Provenance and licence
+
+The packager code, manifests, maintainer scripts and the initramfs hook were
+written for OpenZFS (D13) and are not copied from the deleted GPL-2+ fork.
+The package names, relations and descriptions deliberately reproduce the
+distro packaging interface (D18) so the set can replace `zfs*`. Everything
+here is CDDL-1.0, like the rest of the tree.
 
 ## Overlay — `tree/<pkg>/`
 
 `tree/<pkg>/**` is copied verbatim to the package root after the staged files,
-the way `contrib/debian/openzfs-zfs-initramfs.install` shipped
+the way the deleted fork's `contrib/debian/openzfs-zfs-initramfs.install` shipped
 `../tree/zfs-initramfs/*`. Only `openzfs-zfs-initramfs` uses it: the
 initramfs-tools hook `zdev`. An overlay file may not overwrite a staged one, so
 `usr/share/initramfs-tools/conf.d/zfs` comes from the build, not from here. The
@@ -250,7 +268,8 @@ Everything debhelper used to do implicitly:
   `usr/lib/zfs-linux/` and `usr/lib/systemd/system-generators/` are 0755.
   This is what keeps the shared libraries 0644 instead of inheriting the
   stage's exec bit (`cp -a` would ship them 0755), and it covers the
-  `chmod a-x` that `contrib/debian/rules.in:122-123` did by hand;
+  `chmod a-x` that the deleted fork's `contrib/debian/rules.in:122-123` did by
+  hand;
 - `*.la` deletion and the `dbufstat` `usr/bin` → `usr/sbin` rename (manifest).
 
 `dbgsym` splits every ELF with a build id into
@@ -284,7 +303,8 @@ architecture, `all` packages stay `all`.
 The modules package exists once per kernel release: the name, the payload path
 and `Depends: linux-image-<KVERS>` all use `uname -r` with any leading epoch
 stripped, and `make DEB_KVERS=<release> deb-pkg-openzfs-zfs-modules-<release>`
-builds for another kernel. `contrib/debian/control.modules.in` substituted the
+builds for another kernel. The deleted fork's
+`contrib/debian/control.modules.in` substituted the
 raw `uname -r` into the relations while `dh -p` used the stripped form, which
 is the latent mismatch this path does not have.
 
@@ -321,8 +341,8 @@ rather than the baseline's byte count.
 unassigned file fails the build. `DEB_CLASSIFY_OPTS=--allow-unassigned` is the
 escape hatch for inspecting a half-finished stage.
 
-The unit handling of `openzfs-zfsutils` is hand-written from the fork's
-`dh_installsystemd`/`dh_installinit` flags, not generated by debhelper, so the
+The unit handling of `openzfs-zfsutils` is hand-written from the deleted
+fork's `dh_installsystemd`/`dh_installinit` flags, not generated by debhelper, so the
 `systemctl is-enabled` state it produces is worth checking against the baseline
 once: the services
 `zfs-import-cache`, `zfs-import-scan`, `zfs-mount`, `zfs-share` and
