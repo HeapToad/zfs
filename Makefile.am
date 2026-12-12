@@ -148,12 +148,7 @@ dist-kernel:
 		    ! -path "$(DIST_KERNEL_DIR)/tests/zfs-tests/tests/Makefile.in" \
 		    -delete; \
 	fi
-	if test -d "$(DIST_KERNEL_DIR)/contrib"; then \
-		find "$(DIST_KERNEL_DIR)/contrib" -type f \
-		    ! -path "$(DIST_KERNEL_DIR)/contrib/debian/rules.in" \
-		    ! -path "$(DIST_KERNEL_DIR)/contrib/debian/changelog.in" \
-		    -delete; \
-	fi
+	$(RM) -R "$(DIST_KERNEL_DIR)/contrib"
 	find "$(DIST_KERNEL_DIR)" -depth -type d -empty -delete
 
 PHONY += codecheck $(CHECKS)
