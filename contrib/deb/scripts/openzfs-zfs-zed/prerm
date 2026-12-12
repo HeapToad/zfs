@@ -1,0 +1,20 @@
+#!/bin/sh
+#
+# openzfs-zfs-zed prerm.
+#
+# Stop the daemon before its files go away.  On upgrade the running daemon is
+# restarted by the postinst of the new version; on removal it must not be left
+# running against a half-deleted /usr/lib/zfs-linux.
+
+set -e
+
+case $1 in
+remove | upgrade | deconfigure) ;;
+*) exit 0 ;;
+esac
+
+if [ -x /usr/sbin/invoke-rc.d ] && [ -x /etc/init.d/zfs-zed ]; then
+	invoke-rc.d zfs-zed stop || true
+fi
+
+exit 0

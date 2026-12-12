@@ -1,0 +1,17 @@
+#
+# openzfs-libzfs-dev -- headers, static libraries, .so links and pkg-config.
+# See contrib/deb/README.md for the manifest format.
+
+pkgname   openzfs-libzfs-dev
+arch      linux-any
+
+# usr/include/** is recursive: the installed header tree is ~240 files in
+# directories owned by the project, so a new header needs no manifest edit.
+files     usr/include/**
+files     usr/lib/@MULTIARCH@/*.a
+files     usr/lib/@MULTIARCH@/*.so
+files     usr/lib/@MULTIARCH@/pkgconfig/**
+
+# Upstream licence files, the baseline's debian/openzfs-libzfs-dev.docs set (D19).
+docs      COPYRIGHT
+docs      LICENSE

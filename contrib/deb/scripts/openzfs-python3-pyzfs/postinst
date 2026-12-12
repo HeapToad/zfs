@@ -1,0 +1,16 @@
+#!/bin/sh
+#
+# openzfs-python3-pyzfs postinst.
+#
+# The package ships .py sources only -- the byte-compiled cache is not part of
+# the payload -- so it compiles them for every installed Python 3, the way
+# dh_python3's generated script did.  py3compile is provided by
+# python3-minimal; a compilation failure must not fail the install.
+
+set -e
+
+if [ "$1" = configure ] && [ -x /usr/bin/py3compile ]; then
+	/usr/bin/py3compile -p openzfs-python3-pyzfs || true
+fi
+
+exit 0

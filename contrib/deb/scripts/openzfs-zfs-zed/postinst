@@ -1,0 +1,58 @@
+#!/bin/sh
+#
+# openzfs-zfs-zed postinst.
+#
+# Three jobs, in this order:
+#
+#  1. clear the zedlet overrides a previous removal or a local admin left in
+#     /etc/zfs/zed.d -- symlinks to /dev/null (disabled zedlets) and symlinks
+#     into /usr/lib/zfs-linux/zed.d whose target this version no longer
+#     provides;
+#  2. enable zfs-zed.service the way dh_installsystemd did: unmask, and
+#     enable unless the admin had disabled it (deb-systemd-helper remembers
+#     that, so an upgrade does not resurrect a disabled unit);
+#  3. register and start the SysV script, which is the fallback where
+#     systemd is not the init system.
+#
+# zfs-zed is handled by its own package and excluded from zfsutils' unit
+# handling (D9); the two must not both touch the same unit.
+
+set -e
+
+zedd=/usr/lib/zfs-linux/zed.d
+etcd=/etc/zfs/zed.d
+
+if [ -d "$etcd" ]; then
+	find "$etcd" -maxdepth 1 -type l -lname '/dev/null' -delete
+	find "$etcd" -maxdepth 1 -type l -lname "$zedd/*" -xtype l -delete
+fi
+
+case $1 in
+configure | abort-upgrade | abort-remove | abort-deconfigure) ;;
+*) exit 0 ;;
+esac
+
+if [ -x /usr/bin/deb-systemd-helper ]; then
+	deb-systemd-helper unmask zfs-zed.service >/dev/null || true
+	if deb-systemd-helper --quiet was-enabled zfs-zed.service; then
+		deb-systemd-helper enable zfs-zed.service >/dev/null || true
+	else
+		deb-systemd-helper update-state zfs-zed.service >/dev/null || true
+	fi
+fi
+
+if command -v systemctl >/dev/null 2>&1 &&
+    [ -d /run/systemd/system ]; then
+	systemctl --system daemon-reload >/dev/null || true
+fi
+
+if [ -x /etc/init.d/zfs-zed ]; then
+	if [ -x /usr/sbin/update-rc.d ]; then
+		update-rc.d zfs-zed defaults >/dev/null || true
+	fi
+	if [ -x /usr/sbin/invoke-rc.d ]; then
+		invoke-rc.d zfs-zed start || true
+	fi
+fi
+
+exit 0

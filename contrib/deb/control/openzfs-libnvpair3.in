@@ -1,0 +1,22 @@
+#
+# Control stanza for openzfs-libnvpair3.  mkdeb.sh `meta` adds Source,
+# Version, Architecture and Installed-Size, expands @VERSION@ and emits the
+# fields in dpkg-gencontrol order.  ${...} substvars are not supported:
+# every value here is already resolved (see contrib/deb/README.md).
+# The relations are the Debian 12 baseline.
+
+Package: openzfs-libnvpair3
+Section: contrib/libs
+Priority: optional
+Maintainer: ZFS on Linux specific mailing list <zfs-discuss@list.zfsonlinux.org>
+Homepage: https://openzfs.org/
+
+Depends: libc6 (>= 2.34), libtirpc3 (>= 1.0.2), libunwind8
+Conflicts: libnvpair3linux
+Breaks: libnvpair1, libnvpair3
+Replaces: libnvpair1, libnvpair3, libnvpair3linux
+
+Description: Solaris name-value library for Linux
+ This library provides routines for packing and unpacking nv pairs for
+ transporting data across process boundaries, transporting between
+ kernel and userland, and possibly saving onto disk files.

@@ -1,0 +1,18 @@
+#
+# openzfs-zfs-dkms -- the pruned kernel source tree and the DKMS registration.
+# See contrib/deb/README.md for the manifest format.
+#
+# The tree is `make dist-kernel` (D16) copied to usr/src/zfs-<upstream>/ by
+# `make deb-stage`, with dkms.conf generated from the project's own
+# scripts/dkms.mkconf so that the registered version always matches the tree.
+# Nothing userland ships here: cmd/, man/, etc/, udev/, the bulk of lib/ and
+# of tests/ are pruned by the target itself.
+
+pkgname   openzfs-zfs-dkms
+arch      all
+
+files     usr/src/**
+
+# The baseline's debian/openzfs-zfs-dkms.docs set.
+docs      COPYRIGHT
+docs      LICENSE

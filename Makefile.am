@@ -85,7 +85,8 @@ maintainer-clean-local:
 
 PHONY += distclean-local
 distclean-local:
-	-$(RM) -R autom4te*.cache build
+	-$(RM) -R autom4te*.cache build "$(DIST_KERNEL_DIR)" \
+		"$(abs_builddir)/deb"
 	-find . \( -name SCCS -o -name BitKeeper -o -name .svn -o -name CVS \
 		-o -name .pc -o -name .hg -o -name .git \) -prune -o \
 		\( -name '*.orig' -o -name '*.rej' -o -name '*~' \
@@ -105,6 +106,42 @@ all-local: $(ALL_LOCAL)
 dist-hook:
 	$(top_srcdir)/scripts/make_gitrev.sh -D $(distdir) $(GITREV)
 	$(SED) $(ac_inplace) 's/\(Release:[[:space:]]*\).*/\1$(RELEASE)/' $(distdir)/META
+
+# Kernel-only source tree for DKMS (D16).  module/Makefile.in's own distdir
+# copies just *.[chS] and Makefile.bsd, which is not buildable, so start from
+# the top-level distdir with the directory name overridden and prune the
+# userland-only bulk.  What is kept is every configure input (AC_CONFIG_FILES
+# and AC_CONFIG_HEADERS) plus what the kernel build and BUILD_LINUX includes
+# need; no sed/awk surgery on configure.ac or Makefile.am.
+DIST_KERNEL_NAME = zfs-kernel-$(VERSION)
+DIST_KERNEL_DIR = $(abs_builddir)/$(DIST_KERNEL_NAME)
+
+PHONY += dist-kernel
+dist-kernel:
+	$(RM) -R "$(DIST_KERNEL_DIR)"
+	$(MAKE) distdir distdir=$(DIST_KERNEL_NAME)
+	test -d "$(DIST_KERNEL_DIR)/module" || { \
+		echo "dist-kernel: module/ missing, configure with" \
+		    "--with-config=all or kernel" >&2; \
+		exit 1; \
+	}
+	find "$(DIST_KERNEL_DIR)/module" -name '*.mod.c' -delete
+	$(RM) -R "$(DIST_KERNEL_DIR)/cmd" "$(DIST_KERNEL_DIR)/man" \
+		"$(DIST_KERNEL_DIR)/etc" "$(DIST_KERNEL_DIR)/udev"
+	if test -d "$(DIST_KERNEL_DIR)/lib"; then \
+		find "$(DIST_KERNEL_DIR)/lib" -type f \
+		    ! -path "$(DIST_KERNEL_DIR)/lib/libzfs/libzfs.pc.in" \
+		    ! -path "$(DIST_KERNEL_DIR)/lib/libzfs_core/libzfs_core.pc.in" \
+		    ! -path "$(DIST_KERNEL_DIR)/lib/libzfsbootenv/libzfsbootenv.pc.in" \
+		    -delete; \
+	fi
+	if test -d "$(DIST_KERNEL_DIR)/tests"; then \
+		find "$(DIST_KERNEL_DIR)/tests" -type f \
+		    ! -path "$(DIST_KERNEL_DIR)/tests/zfs-tests/tests/Makefile.in" \
+		    -delete; \
+	fi
+	$(RM) -R "$(DIST_KERNEL_DIR)/contrib"
+	find "$(DIST_KERNEL_DIR)" -depth -type d -empty -delete
 
 PHONY += codecheck $(CHECKS)
 codecheck: $(CHECKS)
@@ -131,8 +168,10 @@ cstyle_line = -exec ${top_srcdir}/scripts/cstyle.pl -cpP {} +
 endif
 CHECKS += cstyle
 cstyle:
-	$(AM_V_at)find $(top_srcdir) -name build -prune \
-		-o -type f -name '*.[hc]' \
+	$(AM_V_at)find $(top_srcdir) \
+		\( -name build -o -name deb -o -name debian \
+		-o -name 'zfs-kernel-*' \) -prune -o \
+		-type f -name '*.[hc]' \
 		! -name 'zfs_config.*' ! -name '*.mod.c' \
 		! -name 'opt_global.h' ! -name '*_if*.h' \
 		! -name 'zstd_compat_wrapper.h' \

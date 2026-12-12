@@ -1,0 +1,23 @@
+#
+# Control stanza for openzfs-libzfs-dev.  See openzfs-libnvpair3.in for the
+# conventions.  The four library dependencies are exact versions: the headers,
+# static libraries and the unversioned .so links must match the runtime
+# libraries they belong to.
+
+Package: openzfs-libzfs-dev
+Section: contrib/libdevel
+Priority: optional
+Maintainer: ZFS on Linux specific mailing list <zfs-discuss@list.zfsonlinux.org>
+Homepage: https://openzfs.org/
+
+Depends: libssl-dev | libssl1.0-dev, openzfs-libnvpair3 (= @VERSION@), openzfs-libzfs7 (= @VERSION@), openzfs-libzfsbootenv1 (= @VERSION@), openzfs-libzpool7 (= @VERSION@)
+Conflicts: libzfslinux-dev
+Replaces: libzfslinux-dev
+Provides: libnvpair-dev
+
+Description: OpenZFS filesystem development files for Linux
+ Header files and static libraries for compiling software against
+ libraries of OpenZFS filesystem.
+ .
+ This package includes the development files of libnvpair3,
+ libzpool7 and libzfs7.

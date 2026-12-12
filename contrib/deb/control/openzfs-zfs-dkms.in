@@ -1,0 +1,31 @@
+#
+# Control stanza for openzfs-zfs-dkms.  See openzfs-libnvpair3.in for the
+# conventions.
+#
+# Three values are not the fork's: debconf (>= 0.5) | debconf-2.0 is
+# ${misc:Depends} for a package with a config script, the linux-libc-dev pair
+# is ${linux:Recommends}, computed from META's Linux-Minimum/Linux-Maximum
+# exactly as contrib/debian/rules.in:64 did, and @UPSTREAM@ is the tree
+# version DKMS registers.  Suggests: debhelper is kept for
+# `dkms mkdeb` (#909183, D21), not for our build.
+
+Package: openzfs-zfs-dkms
+Section: contrib/kernel
+Priority: optional
+Maintainer: ZFS on Linux specific mailing list <zfs-discuss@list.zfsonlinux.org>
+Homepage: https://openzfs.org/
+
+Depends: dkms (>> 2.1.1.2-5), file, libc6-dev | libc-dev, lsb-release, python3 (>> 3.12) | python3-distutils | libpython3-stdlib (<< 3.6.4), debconf (>= 0.5) | debconf-2.0
+Recommends: openzfs-zfs-zed, openzfs-zfsutils (>= @VERSION@), linux-libc-dev (<< @LINUX_NEXT@~), linux-libc-dev (>= @LINUX_MIN@~)
+Suggests: debhelper
+Breaks: spl-dkms (<< 0.8.0~rc1)
+Replaces: spl-dkms, zfs-dkms
+Provides: openzfs-zfs-modules
+
+Description: OpenZFS filesystem kernel modules for Linux
+ OpenZFS is a storage platform that encompasses the functionality of
+ traditional filesystems and volume managers. It supports data checksums,
+ compression, encryption, snapshots, and more.
+ .
+ This DKMS package includes the SPA, DMU, ZVOL, and ZPL components of
+ OpenZFS.

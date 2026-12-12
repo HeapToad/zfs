@@ -1,0 +1,35 @@
+#
+# Control stanza for openzfs-zfs-modules-@KVERS@.  See openzfs-libnvpair3.in
+# for the conventions.
+#
+# @KVERS@ is the epoch-stripped kernel release, used for the package name and
+# for Depends alike -- contrib/debian/control.modules.in substituted the raw
+# `uname -r` into the relations while dh ran on the stripped form, a latent
+# mismatch that this template does not have.  `Recommends: openzfsutils` is
+# the baseline's (unprefixed) virtual name; it is not a typo.
+
+Package: openzfs-zfs-modules-@KVERS@
+Section: contrib/kernel
+Priority: optional
+Maintainer: ZFS on Linux specific mailing list <zfs-discuss@list.zfsonlinux.org>
+Homepage: http://www.openzfs.org/
+
+Depends: linux-image-@KVERS@ | raspberrypi-kernel
+Recommends: openzfsutils
+Conflicts: zfs-modules-@KVERS@
+Replaces: zfs-modules-@KVERS@
+Provides: openzfs-zfs-modules
+
+Description: OpenZFS filesystem kernel modules for Linux (kernel @KVERS@)
+ An advanced integrated volume manager and filesystem that is designed for
+ performance and data integrity. Snapshots, clones, checksums, deduplication,
+ compression, and RAID redundancy are built-in features.
+ .
+ This package contains the compiled kernel module for @KVERS@
+ .
+ Includes the SPA, DMU, ZVOL, and ZPL components of OpenZFS.
+ .
+ If you have compiled your own kernel, you will most likely need to build
+ your own zfs-modules. The zfs-source package has been
+ provided for use with the Debian kernel-package utility to produce a
+ version of zfs-module for your kernel.

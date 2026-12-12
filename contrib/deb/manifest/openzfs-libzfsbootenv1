@@ -1,0 +1,12 @@
+#
+# openzfs-libzfsbootenv1 -- the ZFS label boot environment library.
+# See contrib/deb/README.md for the manifest format.
+
+pkgname   openzfs-libzfsbootenv1
+arch      linux-any
+
+files     usr/lib/@MULTIARCH@/libzfsbootenv.so.*
+
+# Upstream licence files, the baseline's debian/openzfs-libzfsbootenv1.docs set (D19).
+docs      COPYRIGHT
+docs      LICENSE

@@ -1,0 +1,71 @@
+#!/bin/sh
+# shellcheck disable=SC2154 # DESTDIR comes from initramfs-tools
+#
+# Written for the OpenZFS Debian packager.  When an initramfs is assembled,
+# this hook adds the udev rules and helper programs that let the initramfs
+# discover the members of a ZFS pool.  See contrib/deb/README.md.
+
+hook_prereq="udev"
+
+emit_prereqs()
+{
+	echo "$hook_prereq"
+}
+
+check_helper()
+{
+	if [ ! -x "$1" ]; then
+		echo "$0: helper is missing or not executable: $1" >&2
+		return 1
+	fi
+}
+
+install_rule()
+{
+	for rules_dir in /etc/udev/rules.d /lib/udev/rules.d \
+	    /usr/lib/udev/rules.d; do
+		if [ -e "$rules_dir/$1" ]; then
+			cp -p "$rules_dir/$1" "$DESTDIR/lib/udev/rules.d/" ||
+			    return 1
+			return 0
+		fi
+	done
+	echo "$0: no copy of udev rule $1 in any of" >&2
+	echo "    /etc/udev/rules.d /lib/udev/rules.d /usr/lib/udev/rules.d" >&2
+	return 1
+}
+
+install_etc()
+{
+	if [ -f /etc/default/zfs ] && [ -r /etc/default/zfs ]; then
+		mkdir -p "$DESTDIR/etc/default" || return 1
+		cp -a /etc/default/zfs "$DESTDIR/etc/default/" || return 1
+	fi
+	if [ -d /etc/zfs ] && [ -r /etc/zfs ]; then
+		mkdir -p "$DESTDIR/etc" || return 1
+		cp -a /etc/zfs "$DESTDIR/etc/" || return 1
+	fi
+}
+
+case "${1:-}" in
+prereqs)
+	emit_prereqs
+	exit 0
+	;;
+*)
+	;;
+esac
+
+check_helper /usr/lib/udev/zvol_id || exit 1
+check_helper /usr/lib/udev/vdev_id || exit 1
+
+. /usr/share/initramfs-tools/hook-functions
+
+mkdir -p "$DESTDIR/lib/udev/rules.d" || exit 1
+install_rule 60-zvol.rules || exit 1
+install_rule 69-vdev.rules || exit 1
+
+copy_exec /usr/lib/udev/zvol_id
+copy_exec /usr/lib/udev/vdev_id
+
+install_etc || exit 1

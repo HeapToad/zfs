@@ -1,0 +1,15 @@
+#
+# openzfs-libzfs7 -- libzfs and libzfs_core.
+# See contrib/deb/README.md for the manifest format.
+
+pkgname   openzfs-libzfs7
+arch      linux-any
+
+# libzfs.so.<major>.<minor>.<patch> + libzfs.so.<major>, and the same pair
+# for libzfs_core (a separate soname, shipped by this package since the fork).
+files     usr/lib/@MULTIARCH@/libzfs.so.*
+files     usr/lib/@MULTIARCH@/libzfs_core.so.*
+
+# Upstream licence files, the baseline's debian/openzfs-libzfs7.docs set (D19).
+docs      COPYRIGHT
+docs      LICENSE

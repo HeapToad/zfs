@@ -278,7 +278,7 @@ jobs:
                 awk '/^\.github\// { print "Component: CI"; next }
                     /^tests\// { print "Component: Test Suite"; next }
                     /^man\// || /\.md$/ { print "Type: Documentation"; next }
-                    /^(config|contrib\/debian|rpm)\// || /(^|\/)Makefile\.am$/ ||
+                    /^(config|contrib\/deb|rpm)\// || /(^|\/)Makefile\.am$/ ||
                     /^(META|autogen\.sh|configure\.ac|copy-builtin)$/ ||
                     /^(zfs\.release\.in|module\/(Kbuild\.in|Makefile\.(bsd|in)))$/ ||
                     /^scripts\/(dkms\.mkconf|dkms\.postbuild|kmodtool|make_gitrev\.sh)$/ {

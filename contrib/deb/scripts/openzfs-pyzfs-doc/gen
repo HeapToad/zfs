@@ -1,0 +1,41 @@
+#!/bin/sh
+#
+# gen hook for openzfs-pyzfs-doc.  Run by `mkdeb.sh meta` inside the package
+# build root, after the overlay and before the doc policy.
+#
+# This is the only package whose payload a tool renders rather than the build
+# tree staging.  It replaces the sphinx-build call in
+# contrib/debian/rules.in:130-132: same source, same builder, and the same
+# `nodoc` escape in DEB_BUILD_OPTIONS, which ships the package with only the
+# generated copyright and changelog.  The proxy override keeps sphinx from
+# reaching the network for its inventories.
+#
+# Unlike dh_sphinxdoc, nothing here rewrites the rendered files or symlinks
+# the JavaScript into /usr/share/javascript/sphinxdoc: the HTML ships with the
+# static files sphinx produced.  See contrib/deb/README.md.
+
+set -e
+
+# The hook receives its inputs from mkdeb.sh.
+# shellcheck disable=SC2154
+dest=$DEB_PKG_ROOT/usr/share/doc/$DEB_PKG/html
+
+case " ${DEB_BUILD_OPTIONS:-} " in
+*nodoc*)
+	echo "$DEB_PKG: nodoc in DEB_BUILD_OPTIONS; not rendering the HTML" >&2
+	exit 0
+	;;
+*) ;;
+esac
+
+mkdir -p "$dest"
+# shellcheck disable=SC2154
+http_proxy=127.0.0.1:9 sphinx-build -N -bhtml \
+    "$DEB_DIST_SRC/contrib/pyzfs/docs/source" "$dest"
+
+# The doctree cache and the .buildinfo file sphinx keeps next to its output
+# are build inputs, not documentation: they are a third of the size of the
+# package and the baseline ships neither.
+rm -rf "$dest/.doctrees" "$dest/.buildinfo"
+
+exit 0

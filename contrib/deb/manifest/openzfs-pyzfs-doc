@@ -1,0 +1,12 @@
+#
+# openzfs-pyzfs-doc -- the sphinx-rendered pyzfs API documentation.
+# See contrib/deb/README.md for the manifest format.
+#
+# The package has no staged file: its payload is rendered by
+# scripts/openzfs-pyzfs-doc/gen at package time, into
+# usr/share/doc/openzfs-pyzfs-doc/html, and `nodoc` in DEB_BUILD_OPTIONS
+# leaves the directory out.  The generated copyright and changelog are added
+# by the policy layer like for every other package.
+
+pkgname   openzfs-pyzfs-doc
+arch      all

@@ -1,138 +1,319 @@
 # SPDX-License-Identifier: CDDL-1.0
-PHONY += deb-kmod deb-dkms deb-utils deb deb-local deb-local-common \
-	native-deb-local native-deb-utils native-deb-kmod native-deb \
-	native-deb-check-build-dep
 
-native-deb-local: native-deb-check-build-dep deb-local-common
+## The native packager (D17).  From Phase 3 T2 this is the only Debian
+## packaging path; the alien deb targets and the contrib/debian fork are gone.
 
-deb-local-common:
-	@(if test "${HAVE_DPKGBUILD}" = "no"; then \
-		echo -e "\n" \
-	"*** Required util ${DPKGBUILD} missing.  Please install the\n" \
-	"*** package for your distribution which provides ${DPKGBUILD},\n" \
-	"*** re-run configure, and try again.\n"; \
-		exit 1; \
-	fi)
+DEB_SRC_PARENT = $(abs_top_builddir)/deb/src
+DEB_SRC_NAME = $(PACKAGE)-$(VERSION)
+DEB_BUILD_DIR = $(DEB_SRC_PARENT)/$(DEB_SRC_NAME)
+DEB_STAGE_ROOT = $(abs_top_builddir)/deb/stage/root
+DEB_STAGE_KMOD = $(abs_top_builddir)/deb/stage/kmod
+DEB_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null \
+	|| gcc -print-multiarch 2>/dev/null)
+## The kernel release the modules package is built for: `uname -r` with any
+## leading epoch stripped, the form the deleted fork's contrib/debian/rules.in
+## used for both the package name and Depends.  Override it to package for
+## another kernel.
+DEB_KVERS ?= $(shell uname -r 2>/dev/null | sed 's/^[0-9][0-9]*://')
+DEB_CONFIGURE_OPTS ?=
 
-deb-local: deb-local-common
-	@(if test "${HAVE_ALIEN}" = "no"; then \
-		echo -e "\n" \
-	"*** Required util ${ALIEN} missing.  Please install the\n" \
-	"*** package for your distribution which provides ${ALIEN},\n" \
-	"*** re-run configure, and try again.\n"; \
-		exit 1; \
+## The packager owns its configure: it builds from a `make distdir` copy in
+## deb/src, so the developer's configured tree is never touched (D17/D27).
+## The copy is a release-equivalent source tree (the same file set `make dist`
+## ships), has no config.status, and is recreated on every run so it cannot go
+## stale.
+##
+## --with-python is the absolute /usr/bin/python3: a bare `python3` follows
+## PATH, so a conda or pyenv interpreter ahead of the system one changed the
+## site-packages path (python3.13 against python3.11) and broke
+## tarball-versus-checkout parity for openzfs-python3-pyzfs.
+##
+## PYTHON_SITE_PKG is passed explicitly.  With --prefix=/usr the configure
+## default is /usr/lib/python3.X/site-packages, which Debian's system python
+## does not put on sys.path (it uses /usr/lib/python3/dist-packages), so the
+## installed bindings could not be imported.  The path is read from the
+## interpreter's deb_system scheme, with the canonical Debian location as a
+## fallback.
+##
+## dist-hook rewrote the copy's META Release: to $(RELEASE), which already ends
+## in the gitrev, and the copied include/zfs_gitrev.h appends it again.  Putting
+## the outer META back makes the copy configure a Release: of 1, so the gitrev
+## appears once, in zfs version.  The copy lives inside the git worktree, so
+## zfs-meta.m4's git describe would still append the release;
+## .nogitrelease is its opt-out.
+PHONY += deb-configure
+deb-configure:
+	set -e; \
+	if type dpkg-buildflags >/dev/null 2>&1; then \
+		deb_cflags=`DEB_BUILD_MAINT_OPTIONS=hardening=+all \
+		    dpkg-buildflags --get CFLAGS`; \
+		deb_cppflags=`DEB_BUILD_MAINT_OPTIONS=hardening=+all \
+		    dpkg-buildflags --get CPPFLAGS`; \
+		deb_ldflags=`DEB_BUILD_MAINT_OPTIONS=hardening=+all \
+		    dpkg-buildflags --get LDFLAGS`; \
+		echo "deb-configure: CFLAGS/CPPFLAGS/LDFLAGS from" \
+		    "dpkg-buildflags (hardening=+all)"; \
+	else \
+		deb_cflags="-g -O2"; \
+		deb_cppflags=""; \
+		deb_ldflags=""; \
+		echo "deb-configure: no dpkg-buildflags, using -g -O2"; \
 	fi; \
-        if test "${ALIEN_MAJOR}" = "8" && \
-           test "${ALIEN_MINOR}" = "95"; then \
-        if test "${ALIEN_POINT}" = "1" || \
-           test "${ALIEN_POINT}" = "2" || \
-           test "${ALIEN_POINT}" = "3"; then \
-                /bin/echo -e "\n" \
-        "*** Installed version of ${ALIEN} is known to be broken;\n" \
-        "*** attempting to generate debs will fail! See\n" \
-        "*** https://github.com/openzfs/zfs/issues/11650 for details.\n"; \
-                exit 1; \
-        fi; \
-        fi)
-	if test "$(RPM_DBPATH)"; then \
-		mkdir -p "$(RPM_DBPATH)" "$(abs_builddir)/.config/rpm"; \
-		echo "%_dbpath $(RPM_DBPATH)" >"$(abs_builddir)/.config/rpm/macros"; \
-	fi
+	echo "deb-configure: CFLAGS=$${deb_cflags}"; \
+	echo "deb-configure: CPPFLAGS=$${deb_cppflags}"; \
+	echo "deb-configure: LDFLAGS=$${deb_ldflags}"; \
+	echo "deb-configure: multiarch=$(DEB_MULTIARCH)"; \
+	$(RM) -R "$(DEB_SRC_PARENT)"; \
+	mkdir -p "$(DEB_SRC_PARENT)"; \
+	cd "$(abs_top_builddir)"; \
+	$(MAKE) distdir distdir=deb/src/$(DEB_SRC_NAME); \
+	cp -p "$(abs_top_srcdir)/META" "$(DEB_BUILD_DIR)/META"; \
+	touch "$(DEB_BUILD_DIR)/.nogitrelease"; \
+	cd "$(DEB_BUILD_DIR)"; \
+	deb_pysitedir=`/usr/bin/python3 -c 'import sysconfig; print(\
+	    sysconfig.get_path("purelib", "deb_system"))' 2>/dev/null`; \
+	[ -n "$${deb_pysitedir}" ] || \
+	    deb_pysitedir=/usr/lib/python3/dist-packages; \
+	echo "deb-configure: PYTHON_SITE_PKG=$${deb_pysitedir}"; \
+	CFLAGS="$${deb_cflags}" CPPFLAGS="$${deb_cppflags}" \
+	LDFLAGS="$${deb_ldflags}" \
+	PYTHON_SITE_PKG="$${deb_pysitedir}" \
+	./configure \
+		--prefix=/usr \
+		--bindir=/usr/bin \
+		--sbindir=/usr/sbin \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--runstatedir=/run \
+		--mandir=/usr/share/man \
+		--includedir=/usr/include \
+		--libdir=/usr/lib/$(DEB_MULTIARCH) \
+		--with-mounthelperdir=/usr/sbin \
+		--with-udevdir=/usr/lib/udev \
+		--with-zfsexecdir=/usr/lib/zfs-linux \
+		--with-pammoduledir=/usr/lib/$(DEB_MULTIARCH)/security \
+		--with-pkgconfigdir=/usr/lib/$(DEB_MULTIARCH)/pkgconfig \
+		--with-systemdunitdir=/usr/lib/systemd/system \
+		--with-systemdpresetdir=/usr/lib/systemd/system-preset \
+		--with-systemdgeneratordir=/usr/lib/systemd/system-generators \
+		--enable-systemd \
+		--enable-pyzfs \
+		--with-python=/usr/bin/python3 \
+		--with-config=all \
+		$(DEB_CONFIGURE_OPTS)
 
-deb-kmod: deb-local rpm-kmod
-	name=${PACKAGE}; \
-	version=${VERSION}-${RELEASE}; \
-	arch=`$(RPM) -qp $${name}-kmod-$${version}.src.rpm --qf %{arch} | tail -1`; \
-	debarch=`$(DPKG) --print-architecture`; \
-	pkg1=kmod-$${name}*$${version}.$${arch}.rpm; \
-	HOME=`test "$(RPM_DBPATH)" && echo "$(abs_builddir)" || echo "$${HOME}"` \
-	fakeroot $(ALIEN) -k --scripts --to-deb --target=$$debarch $$pkg1 || exit 1; \
-	$(RM) $$pkg1
-
-
-deb-dkms: deb-local rpm-dkms
-	name=${PACKAGE}; \
-	version=${VERSION}-${RELEASE}; \
-	arch=`$(RPM) -qp $${name}-dkms-$${version}.src.rpm --qf %{arch} | tail -1`; \
-	debarch=`$(DPKG) --print-architecture`; \
-	pkg1=$${name}-dkms-$${version}.$${arch}.rpm; \
-	HOME=`test "$(RPM_DBPATH)" && echo "$(abs_builddir)" || echo "$${HOME}"` \
-	fakeroot $(ALIEN) -k --scripts --to-deb --target=$$debarch $$pkg1 || exit 1; \
-	$(RM) $$pkg1
-
-deb-utils: deb-local rpm-utils-initramfs
-	name=${PACKAGE}; \
-	version=${VERSION}-${RELEASE}; \
-	arch=`$(RPM) -qp $${name}-$${version}.src.rpm --qf %{arch} | tail -1`; \
-	debarch=`$(DPKG) --print-architecture`; \
-	pkg1=$${name}-$${version}.$${arch}.rpm; \
-	pkg2=libnvpair3-$${version}.$${arch}.rpm; \
-	pkg3=libzfs7-$${version}.$${arch}.rpm; \
-	pkg4=libzpool7-$${version}.$${arch}.rpm; \
-	pkg5=libzfs7-devel-$${version}.$${arch}.rpm; \
-	pkg6=$${name}-test-$${version}.$${arch}.rpm; \
-	pkg7=$${name}-dracut-$${version}.noarch.rpm; \
-	pkg8=$${name}-initramfs-$${version}.$${arch}.rpm; \
-	pkg9=`ls python3-pyzfs-$${version}.noarch.rpm 2>/dev/null`; \
-	pkg10=`ls pam_zfs_key-$${version}.$${arch}.rpm 2>/dev/null`; \
-## Arguments need to be passed to dh_shlibdeps. Alien provides no mechanism
-## to do this, so we install a shim onto the path which calls the real
-## dh_shlibdeps with the required arguments.
-	path_prepend=`mktemp -d /tmp/intercept.XXXXXX`; \
-	echo "#!$(SHELL)" > $${path_prepend}/dh_shlibdeps; \
-	echo "`which dh_shlibdeps` -- \
-	 -xlibnvpair3linux -xlibzfs7linux -xlibzpool7linux" \
-	 >> $${path_prepend}/dh_shlibdeps; \
-## These -x arguments are passed to dpkg-shlibdeps, which exclude the
-## Debianized packages from the auto-generated dependencies of the new debs,
-## which should NOT be mixed with the alien-generated debs created here
-	chmod +x $${path_prepend}/dh_shlibdeps; \
-	env "PATH=$${path_prepend}:$${PATH}" \
-	    HOME=`test "$(RPM_DBPATH)" && echo "$(abs_builddir)" || echo "$${HOME}"` \
-	fakeroot $(ALIEN) -k --scripts --to-deb --target=$$debarch \
-	    $$pkg1 $$pkg2 $$pkg3 $$pkg4 $$pkg5 $$pkg6 $$pkg7 \
-	    $$pkg8 $$pkg9 $$pkg10 $$pkg11 || exit 1; \
-	$(RM) $${path_prepend}/dh_shlibdeps; \
-	rmdir $${path_prepend}; \
-	$(RM) $$pkg1 $$pkg2 $$pkg3 $$pkg4 $$pkg5 $$pkg6 $$pkg7 \
-	    $$pkg8 $$pkg9 $$pkg10 $$pkg11;
-
-deb: deb-kmod deb-dkms deb-utils
-
-debian:
-	cp -r $(srcdir)/contrib/debian debian; chmod +x debian/rules;
-
-native-deb-check-build-dep:
-	exec <$(srcdir)/contrib/debian/control; \
-	while read LINE; do \
-		if [ -z "$${LINE##Build-Depends:*}" ]; then \
-			BDEP="$${LINE#Build-Depends: }"; \
-			while read LINE; do \
-				[ "$${LINE%%*,}" ] && break; \
-				BDEP="$${BDEP%%,},$${LINE%%,}"; \
-			done; break; \
-		fi ; \
-	done; \
-	if apt -s satisfy "$${BDEP}" 2>/dev/null | grep -q "^Inst"; then \
-		/bin/echo -e "\n" \
-		"*** Dependencies needed to build native debian package have\n" \
-		"*** not been met. To install them, run:\n" \
-		"*** apt satisfy \"$${BDEP}\"\n"; \
+## Stage from inside the dist copy.  Both DESTDIRs point at the top-level
+## deb/stage/, so nothing lands below deb/src.  `make install` also installs
+## the kernel side of a --with-config=all tree (modules_install plus the
+## usr/src/zfs-<ver> data_install files); modules are staged separately, so
+## drop them from the root stage.  DESTDIR is always passed: the module
+## uninstall helper deletes from $(KMODDIR) and would hit the host otherwise.
+##
+## deb-stage depends on deb-build: modules_install/data_install need the built
+## modules (Module.symvers, modules.order), so staging an unbuilt dist copy
+## fails.  deb-build keeps the "run deb-configure first" guard.
+PHONY += deb-stage
+deb-stage: deb-build
+	test -d "$(DEB_BUILD_DIR)" || { \
+		echo "deb-stage: run 'make deb-configure' first" >&2; \
 		exit 1; \
-	fi
+	}
+	$(RM) -R "$(DEB_STAGE_ROOT)" "$(DEB_STAGE_KMOD)"
+	$(MAKE) -C "$(DEB_BUILD_DIR)" install DESTDIR="$(DEB_STAGE_ROOT)"
+	$(RM) -R "$(DEB_STAGE_ROOT)/lib/modules" \
+		"$(DEB_STAGE_ROOT)/usr/src/"zfs-*
+	$(MAKE) -C "$(DEB_BUILD_DIR)/module" modules_install \
+		DESTDIR="$(DEB_STAGE_KMOD)" INSTALL_MOD_DIR=extra/zcommon
+	## A kernel whose config enables module compression (Debian 13 does)
+	## has `modules_install` write .ko.xz, .ko.zst or .ko.gz.  The manifest
+	## and the dbgsym pass expect plain .ko, so normalise the kmod stage
+	## here; the DKMS tree ships sources and is unaffected.
+	find "$(DEB_STAGE_KMOD)" -name '*.ko.xz' -exec unxz -f {} +
+	find "$(DEB_STAGE_KMOD)" -name '*.ko.zst' -exec zstd -q -d --rm {} +
+	find "$(DEB_STAGE_KMOD)" -name '*.ko.gz' -exec gzip -d {} +
+	## The DKMS source tree (D16) ships as usr/src/zfs-<upstream>/, which is
+	## what `dkms.mkconf -n zfs -v <version>` registers.  The pruned tree is
+	## produced in the dist copy by its own dist-kernel target, and dkms.conf
+	## is generated by the project's scripts/dkms.mkconf so that the
+	## registered version always matches the tree it points at.
+	$(MAKE) -C "$(DEB_BUILD_DIR)" dist-kernel
+	mkdir -p "$(DEB_STAGE_ROOT)/usr/src"
+	cp -a "$(DEB_BUILD_DIR)/zfs-kernel-$(VERSION)" \
+		"$(DEB_STAGE_ROOT)/usr/src/zfs-$(VERSION)"
+	"$(DEB_BUILD_DIR)/scripts/dkms.mkconf" -n zfs -v "$(VERSION)" \
+		-f "$(DEB_STAGE_ROOT)/usr/src/zfs-$(VERSION)/dkms.conf"
 
-native-deb-utils: native-deb-local debian
-	while [ -f debian/deb-build.lock ]; do sleep 1; done && \
-	echo "native-deb-utils" > debian/deb-build.lock && \
-	trap '$(RM) -f debian/deb-build.lock' EXIT && \
-	cp $(srcdir)/contrib/debian/control debian/control && \
-	$(DPKGBUILD) -b -rfakeroot -us -uc
+## Phase 2: the contrib/deb packager (T1).  It classifies the staged tree with
+## the manifests, builds each package root with the policy layer and calls
+## dpkg-deb itself; nothing here runs dpkg-buildpackage or debhelper.  Output
+## only ever lands in deb/out/.
 
-native-deb-kmod: native-deb-local debian
-	while [ -f debian/deb-build.lock ]; do sleep 1; done && \
-	echo "native-deb-kmod" > debian/deb-build.lock && \
-	trap '$(RM) -f debian/deb-build.lock' EXIT && \
-	sh $(srcdir)/scripts/make_gitrev.sh && \
-	fakeroot debian/rules override_dh_binary-modules
+DEB_MKDEB = $(abs_top_srcdir)/contrib/deb/mkdeb.sh
 
-native-deb: native-deb-utils native-deb-kmod
+## The five libraries and the ten packages on top of them.  The modules
+## package is per kernel release, so its name carries $(DEB_KVERS).
+DEB_PKG_LIBS = \
+	openzfs-libnvpair3 \
+	openzfs-libzfs7 \
+	openzfs-libzpool7 \
+	openzfs-libzfsbootenv1 \
+	openzfs-libzfs-dev
+
+DEB_PKG_ALL = \
+	$(DEB_PKG_LIBS) \
+	openzfs-zfsutils \
+	openzfs-python3-pyzfs \
+	openzfs-pyzfs-doc \
+	openzfs-libpam-zfs \
+	openzfs-zfs-zed \
+	openzfs-zfs-test \
+	openzfs-zfs-initramfs \
+	openzfs-zfs-dracut \
+	openzfs-zfs-dkms \
+	openzfs-zfs-modules-$(DEB_KVERS)
+
+DEB_MKDEB_ENV = \
+	DEB_TOP_SRCDIR="$(abs_top_srcdir)" \
+	DEB_TOP_BUILDDIR="$(abs_top_builddir)" \
+	DEB_STAGE="$(abs_top_builddir)/deb/stage" \
+	DEB_DIST_SRC="$(DEB_BUILD_DIR)" \
+	DEB_MULTIARCH="$(DEB_MULTIARCH)" \
+	DEB_KVERS="$(DEB_KVERS)"
+
+## Every staged file belongs to exactly one package since T2 added the last
+## nine manifests, so classify is strict: an unassigned file is a build error.
+## Set DEB_CLASSIFY_OPTS=--allow-unassigned to inspect a half-finished stage.
+DEB_CLASSIFY_OPTS ?=
+
+## Tool and build-dependency preflight.  This is what the deleted
+## native-deb-check-build-dep target did for the debhelper path; the removed
+## alien targets kept their own copy.
+PHONY += deb-tools-check
+deb-tools-check:
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) check
+
+## One build inside the dist copy.  It depends on deb-configure, so the copy
+## is recreated from the current sources on every build and a source edit (or
+## a deleted file) can never be packaged from a stale tree.  The `test -d`
+## guard stays as a defensive check.
+PHONY += deb-build
+deb-build: deb-configure
+	test -d "$(DEB_BUILD_DIR)" || { \
+		echo "deb-build: run 'make deb-configure' first" >&2; \
+		exit 1; \
+	}
+	$(MAKE) -C "$(DEB_BUILD_DIR)"
+
+## One package: classify (the whole stage, so a conflict is caught even when a
+## single package is requested), build its tree, split debug symbols, package.
+PHONY += $(addprefix deb-pkg-,$(DEB_PKG_ALL))
+$(addprefix deb-pkg-,$(DEB_PKG_ALL)): deb-pkg-%: deb-stage deb-tools-check
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) classify $(DEB_CLASSIFY_OPTS)
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) meta $*
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) dbgsym $*
+	$(DEB_MKDEB_ENV) $(DEB_MKDEB) build $*
+
+PHONY += deb-libs
+deb-libs: $(addprefix deb-pkg-,$(DEB_PKG_LIBS))
+
+PHONY += deb-all
+deb-all: $(addprefix deb-pkg-,$(DEB_PKG_ALL))
+
+## Group aliases.  `deb` is the user-facing entry point (see
+## contrib/deb/README.md) and `deb-utils`/`deb-kmod`/`deb-dkms` keep
+## `make pkg*` working.
+DEB_PKG_KMOD = openzfs-zfs-modules-$(DEB_KVERS)
+DEB_PKG_DKMS = openzfs-zfs-dkms
+DEB_PKG_UTILS = $(filter-out $(DEB_PKG_KMOD) $(DEB_PKG_DKMS),$(DEB_PKG_ALL))
+
+PHONY += deb
+deb: deb-all
+
+PHONY += deb-utils deb-kmod deb-dkms
+deb-utils: $(addprefix deb-pkg-,$(DEB_PKG_UTILS))
+deb-kmod: $(addprefix deb-pkg-,$(DEB_PKG_KMOD))
+deb-dkms: $(addprefix deb-pkg-,$(DEB_PKG_DKMS))
+
+## Deprecated for one release; all three are aliases of the full set.
+PHONY += native-deb native-deb-utils native-deb-kmod
+native-deb native-deb-utils native-deb-kmod: deb-all
+	@echo "warning: '$@' is deprecated; use 'make deb' or 'make deb-all'" >&2
+
+## The packager itself travels in the distribution tarball so that `make
+## deb-all` works from a release tarball as well as from a checkout, and it is
+## checked by `make checkstyle`.  Nothing else in this tree defines
+## EXTRA_DIST, so it is initialised here; DISTFILES gets these files without
+## adding them to $(DATA), which would make all-am depend on them.
+EXTRA_DIST = \
+	contrib/deb/README.md \
+	contrib/deb/mkdeb.sh \
+	contrib/deb/manifest/openzfs-libnvpair3 \
+	contrib/deb/manifest/openzfs-libzfs7 \
+	contrib/deb/manifest/openzfs-libzpool7 \
+	contrib/deb/manifest/openzfs-libzfsbootenv1 \
+	contrib/deb/manifest/openzfs-libzfs-dev \
+	contrib/deb/manifest/openzfs-zfsutils \
+	contrib/deb/manifest/openzfs-python3-pyzfs \
+	contrib/deb/manifest/openzfs-pyzfs-doc \
+	contrib/deb/manifest/openzfs-libpam-zfs \
+	contrib/deb/manifest/openzfs-zfs-zed \
+	contrib/deb/manifest/openzfs-zfs-test \
+	contrib/deb/manifest/openzfs-zfs-initramfs \
+	contrib/deb/manifest/openzfs-zfs-dracut \
+	contrib/deb/manifest/openzfs-zfs-dkms \
+	contrib/deb/manifest/openzfs-zfs-modules-@KVERS@ \
+	contrib/deb/control/openzfs-libnvpair3.in \
+	contrib/deb/control/openzfs-libzfs7.in \
+	contrib/deb/control/openzfs-libzpool7.in \
+	contrib/deb/control/openzfs-libzfsbootenv1.in \
+	contrib/deb/control/openzfs-libzfs-dev.in \
+	contrib/deb/control/openzfs-zfsutils.in \
+	contrib/deb/control/openzfs-python3-pyzfs.in \
+	contrib/deb/control/openzfs-pyzfs-doc.in \
+	contrib/deb/control/openzfs-libpam-zfs.in \
+	contrib/deb/control/openzfs-zfs-zed.in \
+	contrib/deb/control/openzfs-zfs-test.in \
+	contrib/deb/control/openzfs-zfs-initramfs.in \
+	contrib/deb/control/openzfs-zfs-dracut.in \
+	contrib/deb/control/openzfs-zfs-dkms.in \
+	contrib/deb/control/openzfs-zfs-modules-@KVERS@.in \
+	contrib/deb/scripts/openzfs-zfsutils/postinst \
+	contrib/deb/scripts/openzfs-zfsutils/prerm \
+	contrib/deb/scripts/openzfs-zfsutils/postrm \
+	contrib/deb/scripts/openzfs-python3-pyzfs/postinst \
+	contrib/deb/scripts/openzfs-python3-pyzfs/prerm \
+	contrib/deb/scripts/openzfs-pyzfs-doc/gen \
+	contrib/deb/scripts/openzfs-libpam-zfs/postinst \
+	contrib/deb/scripts/openzfs-libpam-zfs/prerm \
+	contrib/deb/scripts/openzfs-zfs-zed/postinst \
+	contrib/deb/scripts/openzfs-zfs-zed/prerm \
+	contrib/deb/scripts/openzfs-zfs-zed/postrm \
+	contrib/deb/scripts/openzfs-zfs-dkms/preinst \
+	contrib/deb/scripts/openzfs-zfs-dkms/postinst \
+	contrib/deb/scripts/openzfs-zfs-dkms/prerm \
+	contrib/deb/scripts/openzfs-zfs-dkms/config \
+	contrib/deb/scripts/openzfs-zfs-dkms/templates \
+	contrib/deb/scripts/openzfs-zfs-dkms/triggers \
+	contrib/deb/scripts/openzfs-zfs-modules-@KVERS@/postinst \
+	contrib/deb/scripts/openzfs-zfs-modules-@KVERS@/postrm \
+	contrib/deb/tree/openzfs-zfs-initramfs/usr/share/initramfs-tools/hooks/zdev
+
+SHELLCHECKSCRIPTS += contrib/deb/mkdeb.sh \
+	contrib/deb/scripts/openzfs-zfsutils/postinst \
+	contrib/deb/scripts/openzfs-zfsutils/prerm \
+	contrib/deb/scripts/openzfs-zfsutils/postrm \
+	contrib/deb/scripts/openzfs-python3-pyzfs/postinst \
+	contrib/deb/scripts/openzfs-python3-pyzfs/prerm \
+	contrib/deb/scripts/openzfs-pyzfs-doc/gen \
+	contrib/deb/scripts/openzfs-libpam-zfs/postinst \
+	contrib/deb/scripts/openzfs-libpam-zfs/prerm \
+	contrib/deb/scripts/openzfs-zfs-zed/postinst \
+	contrib/deb/scripts/openzfs-zfs-zed/prerm \
+	contrib/deb/scripts/openzfs-zfs-zed/postrm \
+	contrib/deb/scripts/openzfs-zfs-dkms/preinst \
+	contrib/deb/scripts/openzfs-zfs-dkms/postinst \
+	contrib/deb/scripts/openzfs-zfs-dkms/prerm \
+	contrib/deb/scripts/openzfs-zfs-dkms/config \
+	contrib/deb/scripts/openzfs-zfs-modules-@KVERS@/postinst \
+	contrib/deb/scripts/openzfs-zfs-modules-@KVERS@/postrm \
+	contrib/deb/tree/openzfs-zfs-initramfs/usr/share/initramfs-tools/hooks/zdev

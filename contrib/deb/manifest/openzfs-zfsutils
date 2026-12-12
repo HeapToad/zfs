@@ -1,0 +1,106 @@
+#
+# openzfs-zfsutils -- the zfs/zpool commands, their helpers, units and manuals.
+# See contrib/deb/README.md for the manifest format.
+#
+# The file set is the union of contrib/debian/openzfs-zfsutils.install, the
+# per-package debhelper defaults that no .install file mentions (SysV init
+# scripts, the /dev/null systemd masks) and the links from
+# contrib/debian/openzfs-zfsutils.links (see the symlink lines below).
+
+pkgname   openzfs-zfsutils
+arch      linux-any
+
+## Configuration and conffiles.
+
+files     etc/default/zfs
+files     etc/zfs/zfs-functions
+files     etc/zfs/zpool.d/**
+files     etc/init.d/zfs-import
+files     etc/init.d/zfs-load-key
+files     etc/init.d/zfs-mount
+files     etc/init.d/zfs-share
+
+conffile  etc/default/zfs
+conffile  etc/zfs/zfs-functions
+conffile  etc/init.d/zfs-import
+conffile  etc/init.d/zfs-load-key
+conffile  etc/init.d/zfs-mount
+conffile  etc/init.d/zfs-share
+
+## Commands.  dbufstat is installed as usr/bin/dbufstat and packaged under
+## usr/sbin (contrib/debian/openzfs-zfsutils.install).
+
+files     usr/bin/zarcstat
+files     usr/bin/zarcsummary
+files     usr/bin/zilstat
+files     usr/bin/zvol_wait
+files     usr/sbin/fsck.zfs
+files     usr/sbin/mount.zfs
+files     usr/sbin/zdb
+files     usr/sbin/zfs
+files     usr/sbin/zfs_ids_to_path
+files     usr/sbin/zgenhostid
+files     usr/sbin/zhack
+files     usr/sbin/zinject
+files     usr/sbin/zpool
+files     usr/sbin/zstream
+files     usr/sbin/zstreamdump
+
+rename    usr/bin/dbufstat usr/sbin/dbufstat
+
+## Helpers, units and data files.
+
+files     usr/lib/modules-load.d/zfs.conf
+files     usr/lib/udev/rules.d/**
+files     usr/lib/udev/vdev_id
+files     usr/lib/udev/zvol_id
+files     usr/lib/zfs-linux/zfs_prepare_disk
+files     usr/lib/zfs-linux/zpool_influxdb
+files     usr/lib/zfs-linux/zpool.d/**
+files     usr/lib/systemd/system-generators/**
+files     usr/lib/systemd/system-preset/**
+files     usr/lib/systemd/system/*
+exclude   usr/lib/systemd/system/zfs-zed.service
+files     usr/share/bash-completion/completions/zfs
+files     usr/share/bash-completion/completions/zpool
+files     usr/share/zfs/compatibility.d/**
+
+## Man pages: whole sections, minus the pages owned by other packages.
+
+files     usr/share/man/man1/*
+exclude   usr/share/man/man1/raidz_test.1
+exclude   usr/share/man/man1/test-runner.1
+exclude   usr/share/man/man1/ztest.1
+files     usr/share/man/man4/*
+files     usr/share/man/man5/*
+files     usr/share/man/man7/*
+exclude   usr/share/man/man7/dracut.zfs.7
+files     usr/share/man/man8/*
+exclude   usr/share/man/man8/pam_zfs_key.8
+exclude   usr/share/man/man8/zed.8
+
+## Documentation examples.  These are staged under etc/zfs by `make install`
+## and shipped by debhelper as /usr/share/doc/<pkg>/examples, so they are
+## renamed out of etc/ here.
+
+rename    etc/zfs/vdev_id.conf.alias.example       usr/share/doc/openzfs-zfsutils/examples/vdev_id.conf.alias.example
+rename    etc/zfs/vdev_id.conf.multipath.example   usr/share/doc/openzfs-zfsutils/examples/vdev_id.conf.multipath.example
+rename    etc/zfs/vdev_id.conf.sas_direct.example  usr/share/doc/openzfs-zfsutils/examples/vdev_id.conf.sas_direct.example
+rename    etc/zfs/vdev_id.conf.sas_expander.example usr/share/doc/openzfs-zfsutils/examples/vdev_id.conf.sas_expander.example
+rename    etc/zfs/vdev_id.conf.sas_switch.example  usr/share/doc/openzfs-zfsutils/examples/vdev_id.conf.sas_switch.example
+rename    etc/zfs/vdev_id.conf.scsi.example        usr/share/doc/openzfs-zfsutils/examples/vdev_id.conf.scsi.example
+
+## Files debhelper created that the build tree does not contain.
+
+## usr/bin/zfs, usr/bin/zpool and usr/bin/zpool_influxdb come from
+## contrib/debian/openzfs-zfsutils.links; the two /dev/null masks come from
+## override_dh_installsystemd in contrib/debian/rules.in.
+symlink   usr/bin/zfs ../sbin/zfs
+symlink   usr/bin/zpool ../sbin/zpool
+symlink   usr/bin/zpool_influxdb ../lib/zfs-linux/zpool_influxdb
+symlink   usr/lib/systemd/system/zfs-import.service /dev/null
+symlink   usr/lib/systemd/system/zfs-load-key.service /dev/null
+
+# Upstream licence files, the baseline's debian/openzfs-zfsutils.docs set (D19).
+docs      COPYRIGHT
+docs      LICENSE

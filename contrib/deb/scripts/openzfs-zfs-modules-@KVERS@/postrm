@@ -1,0 +1,15 @@
+#!/bin/sh
+#
+# openzfs-zfs-modules-@KVERS@ postrm.
+#
+# dpkg has removed the modules; rebuild the dependency database so that
+# nothing still points at them.  The kernel tree is only touched when it is
+# still installed, and the removal of the package must not fail if it is not.
+
+set -e
+
+if [ -d /lib/modules/@KVERS@ ] && command -v depmod >/dev/null 2>&1; then
+	depmod -a @KVERS@ || true
+fi
+
+exit 0

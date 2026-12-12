@@ -1,0 +1,111 @@
+#!/bin/sh
+#
+# openzfs-zfs-dkms postinst.
+#
+# Port of the RPM %post scriptlet (rpm/generic/zfs-dkms.spec.in:122-137), with
+# the debconf half of the old Debian postinst kept (D10): register
+# usr/src/zfs-@UPSTREAM@ with DKMS, rebuild it for every installed kernel that
+# has headers, then warn if the running kernel did not end up with the module.
+# `--force` is deliberate -- it is what keeps an upgrade, a downgrade and a
+# restored backup from leaving a stale module behind.
+#
+# The 32-bit and unidentified-kernel questions exist because OpenZFS is not
+# supported there; refusing the build is the default answer.
+
+set -e
+
+module=zfs
+version=@UPSTREAM@
+
+# dh_installdebconf started every postinst of a package with a config script
+# this way, so the answers are the ones the user gave in the config script.
+if [ -r /usr/share/debconf/confmodule ]; then
+	# shellcheck disable=SC1091
+	. /usr/share/debconf/confmodule
+fi
+
+db_answer()
+{
+	if command -v db_get >/dev/null 2>&1; then
+		db_get "$1" || true
+		# db_get leaves its answer in RET.
+		# shellcheck disable=SC2154
+		printf '%s\n' "$RET"
+	else
+		printf 'false\n'
+	fi
+}
+
+db_finish()
+{
+	if command -v db_stop >/dev/null 2>&1; then
+		db_stop || true
+	fi
+}
+
+kernelbits=unknown
+if [ -r /proc/kallsyms ]; then
+	addrlen=$(head -n 1 /proc/kallsyms | awk '{ print length($1) + 1 }')
+	case $addrlen in
+	17) kernelbits=64 ;;
+	9) kernelbits=32 ;;
+	*) ;;
+	esac
+fi
+
+if [ "$kernelbits" != 64 ]; then
+	case $kernelbits in
+	32) question=zfs-dkms/stop-build-for-32bit-kernel ;;
+	*) question=zfs-dkms/stop-build-for-unknown-kernel ;;
+	esac
+	answer=$(db_answer "$question")
+	if [ "$answer" = true ]; then
+		echo "Not building the OpenZFS kernel module on this kernel." >&2
+		db_finish
+		exit 0
+	fi
+	echo "WARNING: building the OpenZFS kernel module on a" \
+	    "$kernelbits-bit or unidentified kernel." >&2
+fi
+
+if command -v dkms >/dev/null 2>&1; then
+	echo "Adding $module dkms modules version $version to dkms."
+	dkms add -m "$module" -v "$version" || true
+
+	# The preinst unregistered the module from every kernel, so rebuild for
+	# every kernel that has headers, not just the running one; otherwise an
+	# installed kernel that is not running loses zfs.ko until it boots.
+	echo "Installing $module dkms modules version $version for installed" \
+	    "kernels."
+	install_failed=
+	for kernel_dir in /lib/modules/*; do
+		[ -d "$kernel_dir" ] || continue
+		[ -e "$kernel_dir/build" ] || continue
+		kernel=${kernel_dir##*/}
+		dkms install --force -m "$module" -v "$version" -k "$kernel" ||
+		    install_failed="$install_failed $kernel"
+	done
+
+	running=$(uname -r 2>/dev/null) || running=
+	if [ -n "$running" ] && [ -d "/lib/modules/$running" ] &&
+	    ! dkms status -m "$module" -v "$version" 2>/dev/null |
+	    awk -F', ' -v k="$running" '
+		$(NF - 1) == k && /: installed/ { found = 1 }
+		END { exit !found }'; then
+		echo "ERROR: $module $version is not installed for the running" \
+		    "kernel $running; ZFS cannot be used until it is." >&2
+		echo "Hint: install the matching kernel headers and run 'dkms" \
+		    "install -m $module -v $version -k $running'." >&2
+	fi
+	[ -z "$install_failed" ] ||
+	    echo "WARNING: $module $version was not built for:$install_failed" >&2
+fi
+
+if [ "$1" = configure ] &&
+    [ -x /usr/share/update-notifier/notify-reboot-required ]; then
+	/usr/share/update-notifier/notify-reboot-required || true
+fi
+
+db_finish
+
+exit 0

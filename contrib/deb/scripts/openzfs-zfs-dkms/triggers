@@ -1,0 +1,8 @@
+#
+# openzfs-zfs-dkms triggers.
+#
+# Installing the source tree changes what the next kernel upgrade will build,
+# and a rebuild replaces modules an initramfs may already contain, so the
+# initramfs is regenerated.  mkdeb.sh does not detect this one: the package
+# ships no usr/share/initramfs-tools of its own.
+activate-await update-initramfs

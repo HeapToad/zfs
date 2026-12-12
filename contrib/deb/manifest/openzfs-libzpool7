@@ -1,0 +1,12 @@
+#
+# openzfs-libzpool7 -- the zpool management library.
+# See contrib/deb/README.md for the manifest format.
+
+pkgname   openzfs-libzpool7
+arch      linux-any
+
+files     usr/lib/@MULTIARCH@/libzpool.so.*
+
+# Upstream licence files, the baseline's debian/openzfs-libzpool7.docs set (D19).
+docs      COPYRIGHT
+docs      LICENSE
