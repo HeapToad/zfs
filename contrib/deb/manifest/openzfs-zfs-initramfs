@@ -1,0 +1,6 @@
+# openzfs-zfs-initramfs -- the initramfs-tools hook and boot scripts.
+
+pkgname   openzfs-zfs-initramfs
+arch      all
+
+files     usr/share/initramfs-tools/**

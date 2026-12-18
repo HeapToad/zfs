@@ -1,0 +1,12 @@
+#!/bin/sh
+#
+# openzfs-zfs-modules-@KVERS@ postrm: rebuild the module dependency database
+# after removal when the kernel tree is still present.
+
+set -e
+
+if [ -d /lib/modules/@KVERS@ ] && command -v depmod >/dev/null 2>&1; then
+	depmod -a @KVERS@ || true
+fi
+
+exit 0

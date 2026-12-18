@@ -340,14 +340,13 @@ function deb_build_and_install() {
   echo "##[endgroup]"
 
   echo "##[group]Build"
-  DEB_BUILD_OPTIONS="parallel=$(nproc)" run make native-deb-kmod native-deb-utils
+  DEB_CONFIGURE_OPTS="--enable-debuginfo $extra" run make -j"$(nproc)" deb-utils deb-kmod
   echo "##[endgroup]"
 
   echo "##[group]Install"
-  # Do kmod install.  Note that when you build the native debs, the
-  # packages themselves are placed in parent directory '../' rather than
-  # in the source directory like the rpms are.
-  run sudo apt-get -y install $(find ../ | grep -E '\.deb$' \
+  # Do kmod install.  The packages are written to deb/out/ in the build
+  # tree, unlike the rpms which land in the current directory.
+  run sudo apt-get -y install $(find ./deb/out -name '*.deb' \
     | grep -Ev 'dkms|dracut')
   echo "##[endgroup]"
 }

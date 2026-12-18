@@ -1,0 +1,21 @@
+# openzfs-zfs-test -- the destructive test infrastructure and its helpers.
+
+pkgname   openzfs-zfs-test
+arch      linux-any
+
+files     usr/bin/raidz_test
+files     usr/sbin/ztest
+files     usr/share/zfs/common.sh
+files     usr/share/zfs/runfiles/**
+files     usr/share/zfs/test-runner/**
+files     usr/share/zfs/zfs-tests.sh
+files     usr/share/zfs/zfs-tests/**
+files     usr/share/zfs/zfs.sh
+files     usr/share/zfs/zimport.sh
+files     usr/share/zfs/zloop.sh
+
+files     usr/share/man/man1/raidz_test.1
+files     usr/share/man/man1/test-runner.1
+files     usr/share/man/man1/ztest.1
+
+drop      usr/share/zfs/zfs-helpers.sh

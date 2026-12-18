@@ -1,0 +1,8 @@
+# openzfs-python3-pyzfs -- the libzfs_core Python bindings.
+
+pkgname   openzfs-python3-pyzfs
+arch      linux-any
+
+files     usr/lib/python3/dist-packages/**
+drop      usr/lib/python3/dist-packages/**/__pycache__/*
+drop      usr/lib/python3/dist-packages/*.egg-info/SOURCES.txt

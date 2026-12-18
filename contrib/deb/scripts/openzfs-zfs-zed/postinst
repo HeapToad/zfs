@@ -1,0 +1,45 @@
+#!/bin/sh
+#
+# openzfs-zfs-zed postinst: remove stale zedlet overrides in /etc/zfs/zed.d,
+# enable zfs-zed.service unless the admin disabled it, and start the SysV
+# script.
+
+set -e
+
+zedd=/usr/lib/zfs-linux/zed.d
+etcd=/etc/zfs/zed.d
+
+if [ -d "$etcd" ]; then
+	find "$etcd" -maxdepth 1 -type l -lname '/dev/null' -delete
+	find "$etcd" -maxdepth 1 -type l -lname "$zedd/*" -xtype l -delete
+fi
+
+case $1 in
+configure | abort-upgrade | abort-remove | abort-deconfigure) ;;
+*) exit 0 ;;
+esac
+
+if [ -x /usr/bin/deb-systemd-helper ]; then
+	deb-systemd-helper unmask zfs-zed.service >/dev/null || true
+	if deb-systemd-helper --quiet was-enabled zfs-zed.service; then
+		deb-systemd-helper enable zfs-zed.service >/dev/null || true
+	else
+		deb-systemd-helper update-state zfs-zed.service >/dev/null || true
+	fi
+fi
+
+if command -v systemctl >/dev/null 2>&1 &&
+    [ -d /run/systemd/system ]; then
+	systemctl --system daemon-reload >/dev/null || true
+fi
+
+if [ -x /etc/init.d/zfs-zed ]; then
+	if [ -x /usr/sbin/update-rc.d ]; then
+		update-rc.d zfs-zed defaults >/dev/null || true
+	fi
+	if [ -x /usr/sbin/invoke-rc.d ]; then
+		invoke-rc.d zfs-zed start || true
+	fi
+fi
+
+exit 0

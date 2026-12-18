@@ -1,0 +1,5 @@
+# openzfs-pyzfs-doc -- the sphinx-rendered pyzfs API documentation.
+# The payload is rendered by scripts/openzfs-pyzfs-doc/gen at package time.
+
+pkgname   openzfs-pyzfs-doc
+arch      all

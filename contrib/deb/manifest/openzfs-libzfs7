@@ -1,0 +1,10 @@
+# openzfs-libzfs7 -- libzfs and libzfs_core.
+
+pkgname   openzfs-libzfs7
+arch      linux-any
+
+files     usr/lib/@MULTIARCH@/libzfs.so.*
+files     usr/lib/@MULTIARCH@/libzfs_core.so.*
+
+docs      COPYRIGHT
+docs      LICENSE

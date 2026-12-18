@@ -1,0 +1,32 @@
+Template: zfs-dkms/note-incompatible-licenses
+Type: note
+_Description: OpenZFS and the Linux kernel have incompatible licences
+ OpenZFS is licensed under the Common Development and Distribution License
+ (CDDL) 1.0 and the Linux kernel under the GNU General Public License version
+ 2.  Both are free software licences, but code taken from one may not be
+ linked into a single binary with code taken from the other.
+ .
+ DKMS builds the OpenZFS modules separately from the kernel, which is how the
+ two coexist on this system.  Distributing both binaries on the same medium
+ (a disk image, a virtual appliance, a combined download) may still infringe
+ the licences.
+
+Template: zfs-dkms/stop-build-for-32bit-kernel
+Type: boolean
+Default: true
+_Description: Abort the OpenZFS build on a 32-bit kernel?
+ OpenZFS on a 32-bit kernel is unsupported.  It may build, but memory
+ pressure and address-space limits are known to cause instability, up to and
+ including data corruption.
+ .
+ Answer yes to leave the modules unbuilt on this kernel.
+
+Template: zfs-dkms/stop-build-for-unknown-kernel
+Type: boolean
+Default: true
+_Description: Abort the OpenZFS build on an unidentified kernel?
+ The running kernel could not be identified as 32-bit or 64-bit, so OpenZFS
+ cannot tell whether it is supported here.  A 64-bit kernel reported this way
+ is harmless to build against; a 32-bit one is not.
+ .
+ Answer yes to leave the modules unbuilt on this kernel.

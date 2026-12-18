@@ -1,0 +1,12 @@
+#!/bin/sh
+#
+# openzfs-libpam-zfs postinst: register the PAM profile with pam-auth-update
+# when available; install must not fail without it.
+
+set -e
+
+if [ "$1" = configure ] && command -v pam-auth-update >/dev/null 2>&1; then
+	pam-auth-update --package || true
+fi
+
+exit 0

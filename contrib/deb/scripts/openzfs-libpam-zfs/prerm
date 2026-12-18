@@ -1,0 +1,11 @@
+#!/bin/sh
+#
+# openzfs-libpam-zfs prerm: withdraw the PAM profile before its file is removed.
+
+set -e
+
+if [ "$1" = remove ] && command -v pam-auth-update >/dev/null 2>&1; then
+	pam-auth-update --package --remove zfs_key || true
+fi
+
+exit 0

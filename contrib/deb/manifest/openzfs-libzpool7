@@ -1,0 +1,9 @@
+# openzfs-libzpool7 -- the zpool management library.
+
+pkgname   openzfs-libzpool7
+arch      linux-any
+
+files     usr/lib/@MULTIARCH@/libzpool.so.*
+
+docs      COPYRIGHT
+docs      LICENSE

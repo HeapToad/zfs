@@ -1,0 +1,16 @@
+#!/bin/sh
+#
+# openzfs-zfs-zed prerm: stop the daemon before its files go away.
+
+set -e
+
+case $1 in
+remove | upgrade | deconfigure) ;;
+*) exit 0 ;;
+esac
+
+if [ -x /usr/sbin/invoke-rc.d ] && [ -x /etc/init.d/zfs-zed ]; then
+	invoke-rc.d zfs-zed stop || true
+fi
+
+exit 0
